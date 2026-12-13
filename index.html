@@ -40,7 +40,7 @@
     table{border-collapse:collapse;width:100%;font-size:13px}
     td,th{padding:4px 3px;text-align:right;border-bottom:1px solid #eef0ea}
     td:first-child,th:first-child{text-align:left}
-    #board svg{width:100%;display:block;border-radius:6px;touch-action:manipulation}
+    #board svg{width:100%;display:block;border-radius:6px;touch-action:manipulation;cursor:pointer}
     .pc{font-size:.84px;text-anchor:middle;dominant-baseline:central;font-family:"Segoe UI Symbol","Noto Sans Symbols 2","DejaVu Sans",serif}
     .pc.w{fill:#fff;stroke:#222;stroke-width:.04px;paint-order:stroke}
     .pc.b{fill:#111}
@@ -124,7 +124,10 @@ function parse(g){if(g.mv)return g;const c=new Chess(g.fen0),mv=[],fens=[c.fen()
   Object.assign(g,{mv,fens,clk});return g}
 // ---------- engine ----------
 let SF,onLine=()=>{};
-function sf(fen,depth){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
+let SFQ=Promise.resolve();
+// one search at a time: batch analysis and exploration share the engine
+const sf=(fen,depth)=>SFQ=SFQ.then(()=>sf1(fen,depth));
+function sf1(fen,depth){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
   return new Promise(res=>{let o={cp:0,mate:null,pv:[]};onLine=l=>{
     if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/);o={cp:m[1]==='cp'?+m[2]:0,mate:m[1]==='mate'?+m[2]:null,pv:(l.split(' pv ')[1]||'').split(' ').slice(0,10)}}
     else if(l.startsWith('bestmove'))res({...o,best:l.split(' ')[1]})};
@@ -258,19 +261,19 @@ function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={};
     <div class="card"><h3>Par ouverture</h3><table><tr><th></th><th>parties</th><th>précision</th><th>perf</th></tr>${Object.keys(op).sort((a,b)=>op[b].length-op[a].length).slice(0,8).map(o=>`<tr><td>${o}</td><td>${op[o].length}</td><td>${acc(op[o])}</td><td>${perf(op[o])}</td></tr>`).join('')}</table></div>`
     :'<div class="card">Aucune partie analysée. Appuie sur « Analyser 10 ».</div>'}
 // ---------- game view ----------
-function openGame(g,ply){S.g=parse(g);S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
+function openGame(g,ply){S.g=parse(g);S.x=null;S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
   ['games','progress','errors'].forEach(t=>$(t).hidden=true);$('game').hidden=false;$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
 function arrow(u,col,flip){const c=s=>{const f=s.charCodeAt(0)-97,r=s.charCodeAt(1)-49;return[(flip?7-f:f)+.5,(flip?r:7-r)+.5]},a=c(u.slice(0,2)),b=c(u.slice(2,4)),dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);
   return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]-dx/L*.38}" y2="${b[1]-dy/L*.38}" stroke="${col}" stroke-width=".17" stroke-opacity=".85" marker-end="url(#h${col.slice(1)})"/>`}
 // last = uci of the move to highlight in yellow; arrows = [[uci, colour]]
-function boardSvg(fen,flip,last,arrows){const B=fenBoard(fen);let s='';
+function boardSvg(fen,flip,last,arrows,extra=""){const B=fenBoard(fen);let s='';
   for(let y=0;y<8;y++)for(let x=0;x<8;x++){const f=flip?7-x:x,rk=flip?y:7-y,sq=String.fromCharCode(97+f)+(rk+1),dark=(f+rk)%2===0,pc=B[rk][f];
     s+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${dark?'#769656':'#eeeed2'}"/>`;
     if(last&&(sq===last.slice(0,2)||sq===last.slice(2,4)))s+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#ffff33" opacity=".5"/>`;
     if(x===0)s+=`<text x=".04" y="${y+.2}" class="co" fill="${dark?'#eeeed2':'#769656'}">${rk+1}</text>`;
     if(y===7)s+=`<text x="${x+.84}" y="7.95" class="co" fill="${dark?'#eeeed2':'#769656'}">${'abcdefgh'[f]}</text>`;
     if(pc)s+=`<text x="${x+.5}" y="${y+.54}" class="pc ${pc===pc.toUpperCase()?'w':'b'}">${GLYPH[pc.toLowerCase()]}&#xFE0E;</text>`}
-  return `<svg viewBox="0 0 8 8"><defs>${['e0281e','ffaa00'].map(c=>`<marker id="h${c}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#${c}"/></marker>`).join('')}</defs>${s}${arrows.map(([u,c])=>arrow(u,c,flip)).join('')}</svg>`}
+  return `<svg viewBox="0 0 8 8"><defs>${['e0281e','ffaa00'].map(c=>`<marker id="h${c}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#${c}"/></marker>`).join('')}</defs>${s}${extra}${arrows.map(([u,c])=>arrow(u,c,flip)).join('')}</svg>`}
 // my move and its punishment vs the best move and its follow-up, stepped together
 function compare(g,i){const W=g.me==='white',pv=g.an.pv,m0=material(g.fens[i],W),m=g.mv[i],mine=m.from+m.to+(m.promotion||'');
   const ref=narrate(g.fens[i+1],pv[i+1],W,m0),best=narrate(g.fens[i],pv[i],W,m0);
@@ -279,7 +282,7 @@ function compare(g,i){const W=g.me==='white',pv=g.an.pv,m0=material(g.fens[i],W)
   const side=(L,col,title)=>{const j=Math.min(k,L.u.length),c=new Chess(g.fens[i]);L.u.slice(0,j).forEach(u=>c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]}));
     return `<div><b style="color:${col}">${title}</b>${boardSvg(c.fen(),g.me==='black',L.u[j-1],j?[[L.u[j-1],col]]:[])}<small>${L.t[j-1]||''}${j===L.u.length?'. '+(L.r.mate?'Mat.':bilan(L.r.d)||'Matériel égal.'):''}</small></div>`};
   return `<div class="cmp">${side(A,'#e0281e','Ton coup')}${side(Bx,'#ffaa00','Le meilleur')}</div><div class="row nav" style="margin:6px 0 0"><button class="light" data-step="-1">◀</button><span style="flex:1;text-align:center">coup ${k} / ${n}</span><button class="light" data-step="1">▶</button></div>`}
-function show(){const g=S.g,p=S.ply,flip=g.me==='black',last=g.mv[p-1],rv=review(g),r=rv&&p?rv.R[p-1]:null;
+function show(){if(S.x)return showX();const g=S.g,p=S.ply,flip=g.me==='black',last=g.mv[p-1],rv=review(g),r=rv&&p?rv.R[p-1]:null;
   if(S.stepPly!==p){S.stepPly=p;S.step=1}
   $('board').innerHTML=boardSvg(g.fens[p],flip,last&&last.from+last.to,r&&r.cls?[[last.from+last.to,'#e0281e'],...(r.best?[[r.best,'#ffaa00']]:[])]:[]);
   const n=g.mv.length,me=g.me==='white',O=g.op||(g.op=openings(g));
@@ -295,9 +298,36 @@ function show(){const g=S.g,p=S.ply,flip=g.me==='black',last=g.mv[p-1],rv=review
     if(a.mate||a.d>0)c+=`<div class="why"><b>L'adversaire s'est trompé, tu pouvais en profiter :</b> ${a.txt.join(', puis ')}. ${a.mate?'':bilan(a.d)}</div>`}
   if(r)c+=r.flags.map(f=>`<div class="flag"><b>${FLAGS[f.k]}</b> : ${f.t}</div>`).join('');
   if(!g.an)c+='<br><small>Appuie sur « Analyser » pour voir les erreurs.</small>';
+  c+='<br><small>Touche une pièce sur l\'échiquier pour explorer tes propres coups.</small>';
   $('comment').innerHTML=c;
   $('moves').innerHTML=g.mv.map((m,i)=>(i%2?'':`<span class="n">${i/2+1}.</span>`)+`<span data-p="${i+1}" class="${i+1===p?'cur ':''}${m.color===g.me[0]?'mine ':''}${i<O.plies?(m.color===g.me[0]?'bm ':'bh '):''}${rv?'c'+rv.R[i].cls:''}">${m.san}${rv?['','?!','?','??'][rv.R[i].cls]+(rv.R[i].flags.length?' •':''):''}</span>`).join(' ');
   $('moves').querySelector('.cur')?.scrollIntoView({block:'nearest'})}
+// ---------- explore: tap pieces to play from any position; the engine shows the best move for whoever is to move ----------
+const SFC={},XP={},xFen=()=>S.x.fens[S.x.fens.length-1];
+const sqXY=(s,flip)=>{const f=s.charCodeAt(0)-97,r=s.charCodeAt(1)-49;return[flip?7-f:f,flip?r:7-r]};
+async function xEval(fen){if(SFC[fen]||XP[fen])return;XP[fen]=1;const s=fen.split(' ')[1]==='w'?1:-1,r=await sf(fen,+$('depth').value);
+  SFC[fen]={best:r.best==='(none)'?'':r.best,ev:s*r.cp,mt:r.mate===null?null:s*r.mate};delete XP[fen];if(S.x&&xFen()===fen)show()}
+function xPlay(u){const c=new Chess(xFen()),m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});if(!m)return false;S.x.fens.push(c.fen());S.x.ucis.push(m.from+m.to+(m.promotion||''));S.x.sel=null;return true}
+function xBack(){S.x.ucis.pop();S.x.fens.pop();S.x.sel=null;if(!S.x.ucis.length)S.x=null;show()}
+function xBest(){if(!S.x||!SFC[xFen()]?.best)return;xPlay(SFC[xFen()].best);show()}
+$('board').onclick=e=>{const g=S.g;if(!g)return;const flip=g.me==='black',b=$('board').getBoundingClientRect(),x=Math.floor((e.clientX-b.left)/b.width*8),y=Math.floor((e.clientY-b.top)/b.height*8);
+  if(x<0||x>7||y<0||y>7)return;const sq=sqn(flip?7-x:x,flip?y:7-y);
+  if(!S.x)S.x={fens:[g.fens[S.ply]],ucis:[],sel:null};
+  const X=S.x,c=new Chess(xFen()),own=p=>p&&p.color===c.turn();
+  if(X.sel&&xPlay(X.sel+sq)){}else X.sel=own(c.get(sq))&&X.sel!==sq?sq:null;
+  if(!X.ucis.length&&!X.sel)S.x=null;show()};
+function showX(){const g=S.g,X=S.x,flip=g.me==='black',W=g.me==='white',fen=xFen(),c=new Chess(fen),r=SFC[fen],last=X.ucis[X.ucis.length-1],myTurn=(c.turn()==='w')===W;let extra='';
+  if(X.sel){const[a,b]=sqXY(X.sel,flip);extra=`<rect x="${a}" y="${b}" width="1" height="1" fill="#3b6fd4" opacity=".35"/>`+c.moves({square:X.sel,verbose:true}).map(m=>{const[p,q]=sqXY(m.to,flip);return `<circle cx="${p+.5}" cy="${q+.5}" r=".16" fill="#000" opacity=".28"/>`}).join('')}
+  $('board').innerHTML=boardSvg(fen,flip,last,r&&r.best?[[r.best,'#ffaa00']]:[],extra);
+  const sgn=W?1:-1,ev=!r?'':r.mt!==null?(r.mt*sgn>0?'mat en '+Math.abs(r.mt)+' pour toi':'mat en '+Math.abs(r.mt)+' contre toi'):((r.ev*sgn>0?'+':'')+(r.ev*sgn/100).toFixed(1)+' pour toi');
+  let h=`<b>Exploration</b> <small>(${X.ucis.length} coup${X.ucis.length>1?'s':''} depuis le coup ${Math.ceil(S.ply/2)})</small>`;
+  if(last)h+=`<br>${(c.turn()==='w')!==W?'Tu as joué':'Il a joué'} ${say(X.fens[X.fens.length-2],last)}.`;
+  if(c.game_over())h+=`<br><b>${c.in_checkmate()?(myTurn?'Tu es mat.':'Mat, tu gagnes !'):'Partie nulle.'}</b>`;
+  else if(!r){h+='<br>Le moteur calcule…';xEval(fen)}
+  else h+=`<span class="ev">${ev}</span><br>${myTurn?'À toi':'À lui'} de jouer. Meilleur coup : <b>${narrate(fen,[r.best],W,material(fen,W)).txt[0]||say(fen,r.best)}</b> (flèche orange).`;
+  h+=`<div class="row" style="margin:8px 0 0"><button class="light" data-x="back">◀ Annuler</button><button data-x="best"${r&&r.best?'':' disabled'}>Jouer le meilleur ▶</button><button class="light" data-x="quit">Quitter</button></div><small>Touche une pièce puis sa case pour jouer ton coup. ◀ ▶ annulent ou jouent le meilleur coup.</small>`;
+  $('comment').innerHTML=h}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b||!S.x)return;const a=b.dataset.x;if(a==='back')xBack();else if(a==='best')xBest();else{S.x=null;show()}});
 // ---------- actions ----------
 async function run(list){if(S.busy){S.stop=true;return}S.busy=true;S.stop=false;$('batch').textContent='Stop';$('analyse').disabled=true;const d=+$('depth').value;let k=0;
   for(const g of list){if(!await analyse(g,d))break;k++;if(S.g===g)show()}
@@ -310,13 +340,13 @@ $('analyse').onclick=()=>{delete S.g.an;delete S.g.rv;run([S.g])};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
   ['games','progress','errors','game'].forEach(t=>$(t).hidden=t!==b.dataset.tab);render()});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(t)openGame(S.games[t.dataset.k],t.dataset.p?+t.dataset.p:0);
-  const m=e.target.closest('#moves [data-p]');if(m){S.ply=+m.dataset.p;show()}
+  const m=e.target.closest('#moves [data-p]');if(m){S.ply=+m.dataset.p;S.x=null;show()}
   const st=e.target.closest('[data-step]');if(st){S.step+=+st.dataset.step;show()}});
 $('back').onclick=()=>document.querySelector('.tabs button.on').click();
-const go=w=>{if(!S.g)return;const n=S.g.mv.length;S.ply=Math.max(0,Math.min(n,{first:0,prev:S.ply-1,next:S.ply+1,last:n}[w]));show()};
+const go=w=>{if(!S.g)return;if(S.x&&w==="prev")return xBack();if(S.x&&w==="next")return xBest();S.x=null;const n=S.g.mv.length;S.ply=Math.max(0,Math.min(n,{first:0,prev:S.ply-1,next:S.ply+1,last:n}[w]));show()};
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
 document.addEventListener('keydown',e=>{if($('game').hidden||e.target.tagName==='INPUT')return;if(e.key==='ArrowLeft')go('prev');if(e.key==='ArrowRight')go('next')});
-$('graph').onclick=e=>{const r=$('graph').getBoundingClientRect();S.ply=Math.round((e.clientX-r.left)/r.width*S.g.mv.length);show()};
+$("graph").onclick=e=>{const r=$("graph").getBoundingClientRect();S.x=null;S.ply=Math.round((e.clientX-r.left)/r.width*S.g.mv.length);show()};
 loadUser();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
