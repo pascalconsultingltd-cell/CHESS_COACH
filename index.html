@@ -102,7 +102,7 @@
   <section id="tactics" hidden></section>
   <section id="train" hidden><div id="trainer"></div><div id="trmenu"></div></section>
   <section id="game" hidden>
-    <div id="gleft"><div class="row"><button id="back" class="light">← Parties</button><b id="gtitle"></b></div>
+    <div id="gleft"><div class="row"><button id="back" class="light">← Parties</button><button id="replay" class="light">Rejouer</button><b id="gtitle"></b></div>
     <div id="board"></div></div>
     <div id="gside"><div id="open"></div>
     <div id="graph"></div>
@@ -155,12 +155,13 @@ function parse(g){if(g.mv)return g;const c=new Chess(g.fen0),mv=[],fens=[c.fen()
 let SF,onLine=()=>{};
 let SFQ=Promise.resolve();
 // one search at a time: batch analysis and exploration share the engine
-const sf=(fen,depth)=>SFQ=SFQ.then(()=>sf1(fen,depth));
-function sf1(fen,depth){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
-  return new Promise(res=>{let o={cp:0,mate:null,pv:[]};onLine=l=>{
-    if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/);o={cp:m[1]==='cp'?+m[2]:0,mate:m[1]==='mate'?+m[2]:null,pv:(l.split(' pv ')[1]||'').split(' ').slice(0,10)}}
-    else if(l.startsWith('bestmove'))res({...o,best:l.split(' ')[1]})};
-    SF.postMessage('position fen '+fen);SF.postMessage('go depth '+depth+' movetime '+({12:500,16:1000,20:3000}[depth]||1000))})}
+const sf=(fen,depth,n=1)=>SFQ=SFQ.then(()=>sf1(fen,depth,n));
+function sf1(fen,depth,n){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
+  return new Promise(res=>{let o={cp:0,mate:null,pv:[]};const L=[];onLine=l=>{
+    if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/),k=+(l.match(/multipv (\d+)/)||[0,1])[1],x={cp:m[1]==='cp'?+m[2]:0,mate:m[1]==='mate'?+m[2]:null,pv:(l.split(' pv ')[1]||'').split(' ').slice(0,10)};
+      L[k-1]={...x,u:x.pv[0]};if(k===1)o=x}
+    else if(l.startsWith('bestmove'))res({...o,best:l.split(' ')[1],lines:L.filter(Boolean)})};
+    SF.postMessage('setoption name MultiPV value '+n);SF.postMessage('position fen '+fen);SF.postMessage('go depth '+depth+' movetime '+({12:500,16:1000,20:3000}[depth]||1000))})}
 const wp=cp=>50+50*(2/(1+Math.exp(-0.00368208*cp))-1);
 async function analyse(g,depth){parse(g);const c=new Chess(),ev=[],mt=[],b=[],pv=[],n=g.fens.length;
   if(S.g===g)$('analyse').textContent='Moteur…';
@@ -353,10 +354,21 @@ const ENDS={dame:['Dame contre roi','8/8/8/4k3/8/8/8/3QK3 w - - 0 1',15,'Fais ma
   tour:['Tour contre roi','8/8/8/4k3/8/8/8/R3K3 w - - 0 1',25,'Fais mat en 25 coups au plus. Ta tour coupe son roi, ton roi vient en face du sien (opposition), puis échec de la tour : il recule d\'une rangée.'],
   pion:['Roi et pion','4k3/8/4K3/4P3/8/8/8/8 w - - 0 1',20,'Fais une dame. Ton roi devant ton pion, garde l\'opposition. Attention au pat.']};
 let TR=null;
-function trStart(t){TR={...t,start:t.fen,sel:null,last:null,arrows:[],moves:0,left:t.n,marks:[],done:false};
+// bot at rating R: sometimes a random move, else one of Stockfish's top 4, weaker players spread wider
+async function botMove(fen,R){const c=new Chess(fen),ms=c.moves({verbose:true});
+  if(Math.random()<Math.max(.02,(1400-R)/8000)){const m=ms[Math.floor(Math.random()*ms.length)];return m.from+m.to+(m.promotion||'')}
+  const L=(await sf(fen,10,4)).lines,v=l=>l.mate!=null?(l.mate>0?1e4-l.mate:-1e4-l.mate):l.cp,T=Math.max(30,(1800-R)/4),top=v(L[0]),w=L.map(l=>Math.exp((v(l)-top)/T));
+  let r=Math.random()*w.reduce((a,b)=>a+b,0);for(let k=0;k<L.length;k++)if((r-=w[k])<=0)return L[k].u;return L[0].u}
+// replay one of my games from just before my first mistake, against a bot at his rating
+function playFrom(g){if(!review(g))return null;const i=g.rv.R.findIndex((r,j)=>g.mv[j].color===g.me[0]&&r.cls>=2);
+  return i<0?null:{kind:'play',g,i,fen:g.fens[i],R:Math.min(2500,Math.max(400,g.oppR||800)),arrows:[[g.mv[i].from+g.mv[i].to,'#e0281e']]}}
+function playOver(c){const me=TR.g.me[0];if(c.in_checkmate())return trEnd(c.turn()!==me,c.turn()!==me?'Échec et mat !':'Tu es mat.'),true;
+  if(c.in_draw()||c.game_over()){TR.done=true;TR.msg='<b>Nulle</b> ('+(c.in_stalemate()?'pat':c.in_threefold_repetition()?'répétition':'matériel insuffisant')+').';trShow();return true}}
+function trStart(t){TR={start:t.fen,sel:null,last:null,arrows:[],...t,moves:0,left:t.n,marks:[],done:false};
   TR.flip=t.fen.split(' ')[1]==='b';const who=TR.flip?'Les noirs':'Les blancs';
   TR.msg=t.kind==='err'?`${who} jouent. Dans ta partie contre ${t.g.opp} (coup ${Math.ceil((t.i+1)/2)}), tu as fait une erreur ici. Trouve le bon coup.`
     :t.kind==='mate'?`${who} jouent et font mat en ${t.n}. Partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}.`
+    :t.kind==='play'?`Partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}. Ici tu avais joué ${desc(t.g.mv[t.i])} (flèche rouge). Rejoue la suite contre un bot de niveau ${t.R}. À toi.`
     :t.kind==='hang'?`Touche toutes les pièces qu'on peut prendre gratuitement (les tiennes et les siennes), puis « Vérifier ».`:ENDS[t.end][3];
   trShow();$('trainer').scrollIntoView({block:'nearest'})}
 function trShow(){const el=$('trainer');if(!TR){el.innerHTML='';return}const c=new Chess(TR.fen);let extra='';
@@ -364,7 +376,7 @@ function trShow(){const el=$('trainer');if(!TR){el.innerHTML='';return}const c=n
   for(const[s,col]of TR.marks){const[a,b]=sqXY(s,TR.flip);extra+=`<circle cx="${a+.5}" cy="${b+.5}" r=".44" fill="none" stroke="${col}" stroke-width=".09"/>`}
   const btn=(k,t,cl='light')=>`<button class="${cl}" data-tr="${k}">${t}</button>`;
   el.innerHTML=`<div class="card trw"><div id="tb">${boardSvg(TR.fen,TR.flip,TR.last,TR.arrows,extra)}</div><div class="trp"><p>${TR.msg}</p>
-    <div class="row">${TR.kind==='hang'&&!TR.done?btn('check','Vérifier',''):''}${TR.done||TR.kind==='end'?'':btn('sol','Solution')}${btn('next',TR.done?'Suivant ▶':'Passer','')}${btn('quit','Quitter')}</div></div></div>`}
+    <div class="row">${TR.kind==='hang'&&!TR.done?btn('check','Vérifier',''):''}${TR.done||TR.kind==='end'||TR.kind==='play'?'':btn('sol','Solution')}${TR.kind==='play'?btn('again','Recommencer'):''}${btn('next',TR.kind==='play'?'Autre partie ▶':TR.done?'Suivant ▶':'Passer','')}${btn('quit','Quitter')}</div></div></div>`}
 // engine answer for the side to move; mover win % after a move = 100 - his win %
 const winAfter=r=>r.mate!=null?(r.mate>0?0:100):100-wp(r.cp);
 function trEnd(ok,txt){TR.done=true;if(TR.id)srSet(TR.id,ok);TR.msg=`<b style="color:${ok?'#2e7d32':'#c43d35'}">${ok?'Bravo !':'Raté.'}</b> ${txt}`;trShow()}
@@ -380,6 +392,8 @@ async function trMove(u){const t=TR,c=new Chess(t.fen),m=c.move({from:u.slice(0,
     if(t.kind==='mate'){if(c.in_checkmate())return trEnd(true,'Échec et mat !');const r=await sf(t.fen,12);
       if(r.mate==null||r.mate>0||-r.mate>t.left-1){t.fen=t.start;t.last=null;t.left=t.n;return trSolution()}
       c.move({from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]});t.fen=c.fen();t.last=r.best.slice(0,4);t.left--;t.msg=`Il joue ${desc(c.history({verbose:true}).pop())}. Continue : mat en ${t.left}.`;return trShow()}
+    if(t.kind==='play'){t.arrows=[];if(playOver(c))return;const u2=await botMove(t.fen,t.R),m2=c.move({from:u2.slice(0,2),to:u2.slice(2,4),promotion:u2[4]});
+      t.fen=c.fen();t.last=u2.slice(0,4);if(playOver(c))return;t.msg=`Il a joué ${desc(m2)}. À toi.`;return trShow()}
     if(t.kind==='end'){t.moves++;const lim=ENDS[t.end][2];
       if(c.in_checkmate())return trEnd(true,`Mat en ${t.moves} coups.`);if(c.in_stalemate())return trEnd(false,'Pat : la partie est nulle. Laisse toujours une case à son roi.');
       if(t.end==='pion'&&m.promotion)return trEnd(true,'Le pion devient dame : finale gagnée.');
@@ -389,7 +403,9 @@ async function trMove(u){const t=TR,c=new Chess(t.fen),m=c.move({from:u.slice(0,
       t.msg=`Coup ${t.moves} / ${lim}. Il a joué ${desc(c.history({verbose:true}).pop())}.`;return trShow()}}
   finally{t.busy=false}}
 function trNext(){const k=TR&&TR.kind;if(!k)return;if(k==='end')return trStart({kind:'end',end:TR.end,fen:ENDS[TR.end][1]});trGo(k)}
-function trGo(k){const{E,M}=pool();
+function trGo(k){if(k==='play'){const P=filtered().filter(g=>g.an&&g!==(TR&&TR.g)).sort((a,b)=>b.end-a.end).slice(0,20).map(playFrom).filter(Boolean);
+    return P.length?trStart(P[Math.floor(Math.random()*P.length)]):alert('Analyse d\'abord quelques parties.')}
+  const{E,M}=pool();
   if(k==='err'){const d=E.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>b.loss-a.loss);return d.length?trStart(d[0]):alert('Plus d\'erreurs à revoir aujourd\'hui.')}
   if(k==='mate'){const d=M.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>a.n-b.n);return d.length?trStart(d[Math.floor(Math.random()*Math.min(5,d.length))]):alert('Plus de mats à revoir aujourd\'hui.')}
   if(k==='hang'){const F=[];filtered().forEach(g=>{parse(g);g.fens.forEach((f,i)=>{if(i>=16&&i<=80&&(i%2===0)===(g.me==='white'))F.push(f)})});
@@ -419,7 +435,7 @@ function trainTab(){const G=filtered(),{E,M}=pool(),now=Date.now(),wk=a=>G.filte
     ${top.length?`<p><b>Tes 3 erreurs les plus chères, à refaire :</b><br>${top.map((e,k)=>`<button class="light" data-trw="${k}">${e.g.opp}, coup ${Math.ceil((e.i+1)/2)} (−${Math.round(e.loss)} %)</button>`).join(' ')}</p>`:''}</div>`;
   TR_TOP=top;
   const dueE=E.filter(e=>srDue(e.id)).length,dueM=M.filter(e=>srDue(e.id)).length,b=(k,t)=>`<button data-tg="${k}">${t}</button>`;
-  const card2=`<div class="card"><h3>Exercices</h3><div class="row wrap">${b('err',`Mes erreurs (${dueE} à revoir)`)}${b('mate',`Trouve le mat (${dueM})`)}${b('hang','Qui peut prendre ?')}</div>
+  const card2=`<div class="card"><h3>Exercices</h3><div class="row wrap">${b('err',`Mes erreurs (${dueE} à revoir)`)}${b('mate',`Trouve le mat (${dueM})`)}${b('hang','Qui peut prendre ?')}${b('play','Rejouer depuis ton erreur')}</div>
     <div class="row wrap">${Object.entries(ENDS).map(([k,v])=>`<button class="light" data-te="${k}">Finale : ${v[0].toLowerCase()}</button>`).join('')}</div>
     <small>Un exercice raté revient demain, réussi il revient dans 1, 3, 7, 21 puis 60 jours.</small></div>`;
   const P={};G.forEach(g=>{const p=matePattern(g);if(p&&g.res!==.5)(P[p]=P[p]||{d:[],s:[]})[g.res===1?'d':'s'].push(g)});
@@ -431,7 +447,7 @@ function trainTab(){const G=filtered(),{E,M}=pool(),now=Date.now(),wk=a=>G.filte
 let TR_TOP=[];
 $('train').addEventListener('click',e=>{const t=e.target.closest('[data-tr],[data-tg],[data-te],[data-trw]');if(!t)return;const d=t.dataset;
   if(d.tg)trGo(d.tg);else if(d.te)trStart({kind:'end',end:d.te,fen:ENDS[d.te][1]});else if(d.trw)trStart(TR_TOP[+d.trw]);
-  else if(d.tr==='quit'){TR=null;trShow()}else if(d.tr==='next')trNext();else if(d.tr==='sol')trSolution();
+  else if(d.tr==='quit'){TR=null;trShow()}else if(d.tr==='next')trNext();else if(d.tr==='sol')trSolution();else if(d.tr==='again')trStart(playFrom(TR.g));
   else if(d.tr==='check'){const H=hanging(TR.fen),mine=TR.marks.map(x=>x[0]),miss=H.filter(s=>!mine.includes(s)),bad=mine.filter(s=>!H.includes(s));
     TR.marks=[...H.map(s=>[s,mine.includes(s)?'#2e7d32':'#e0281e']),...bad.map(s=>[s,'#ffaa00'])];trEnd(!miss.length&&!bad.length,`${H.length?H.length+' pièce(s) en prise.':'Aucune pièce en prise ici.'} Vert : trouvée, rouge : oubliée, orange : pas en prise.`)}});
 $('trainer').addEventListener('click',e=>{const sv=e.target.closest('#tb');if(!sv||!TR||TR.done||TR.busy)return;const b=sv.getBoundingClientRect(),x=Math.floor((e.clientX-b.left)/b.width*8),y=Math.floor((e.clientY-b.top)/b.height*8);
@@ -531,6 +547,7 @@ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.que
 document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(t)openGame(S.games[t.dataset.k],t.dataset.p?+t.dataset.p:0);
   const m=e.target.closest('#moves [data-p]');if(m){S.ply=+m.dataset.p;S.x=null;show()}
   const st=e.target.closest('[data-step]');if(st){S.step+=+st.dataset.step;show()}});
+$('replay').onclick=()=>{const t=playFrom(S.g);if(!t)return alert('Pas d\'erreur à rejouer (ou partie pas encore analysée).');document.querySelector('[data-tab=train]').click();trStart(t)};
 $('back').onclick=()=>document.querySelector('.tabs button.on').click();
 const go=w=>{if(!S.g)return;if(S.x&&w==="prev")return xBack();if(S.x&&w==="next")return xBest();S.x=null;const n=S.g.mv.length;S.ply=Math.max(0,Math.min(n,{first:0,prev:S.ply-1,next:S.ply+1,last:n}[w]));show()};
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
