@@ -235,7 +235,8 @@ function openings(g){parse(g);const t=g.open.replace(/O O O/g,'OOO').replace(/O 
     :his[0]==='e4'&&my[0]==='d5'?'Scandinave':his[0]==='d4'&&my[0]==='d5'&&my.includes('Bf5')?'Londres miroir':def;
   const hisName=W?def:name.replace(/Scandinavian Defense ?|Queens Pawn Opening ?/g,'').trim();
   return{mine:mine||few(g.me[0]),his:hisName||few(W?'b':'w'),plies}}
-const evTxt=(g,i)=>{const m=g.an.mt[i],e=g.an.ev[i];return m!==null&&m!==undefined?(m===0?'mat':'M'+(m>0?'':'-')+Math.abs(m)):(e>0?'+':'')+(e/100).toFixed(1)};
+// score from my side: +1.5 = I am better; mates say who mates
+const evTxt=(g,i)=>{const s=g.me==='white'?1:-1,m=g.an.mt[i],e=g.an.ev[i]*s;return m!==null&&m!==undefined?(m===0?(e>0?'tu as maté':'tu es mat'):m*s>0?'tu mates en '+Math.abs(m):'mat contre toi en '+Math.abs(m)):(e>0?'+':'')+(e/100).toFixed(1)};
 // ---------- list ----------
 const day=t=>new Date(t*1000).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const perf=a=>a.length?Math.round(avg(a.map(g=>g.oppR))+400*(2*avg(a.map(g=>g.res))-1)):'–';
@@ -292,7 +293,8 @@ function show(){if(S.x)return showX();const g=S.g,p=S.ply,flip=g.me==='black',la
   let c=p?`<b>${Math.ceil(p/2)}. ${last.color===g.me[0]?'Tu as joué':"L'adversaire a joué"} ${desc(last)}</b>${g.clk[p-1]!=null?` <small>(${Math.floor(g.clk[p-1]/60)}:${String(Math.floor(g.clk[p-1]%60)).padStart(2,'0')} restant)</small>`:''}`:'Position de départ.';
   if(g.an)c=`<span class="ev">${evTxt(g,p)}</span>`+c;
   if(r&&r.cls)c+=`<br><span class="c${r.cls}">${['','Imprécision','Erreur','Gaffe'][r.cls]}</span> : −${Math.round(r.loss)} % de chances de gagner.${r.best?` Mieux : <b>${say(g.fens[p-1],r.best)}</b> (flèche orange).`:''}`;
-  else if(r)c+=`<br><small>Bon coup${!r.best?' : le meilleur':''}.</small>`;
+  else if(r){const s=g.me==='white'?1:-1,w=wp(g.an.ev[p-1]*s),mine=last.color===g.me[0];
+    c+=`<br><small>${mine&&w<8?'Position déjà perdue : ce coup ne change plus le résultat.':mine&&w>92&&r.best?'Position gagnante, ce coup la garde.':'Bon coup'+(!r.best?' : le meilleur':'')+'.'}</small>`}
   if(r&&r.cls&&last.color===g.me[0])c+=`<div class="why">${explain(g,p-1)}</div>`+(g.an.pv&&r.best?compare(g,p-1):'');
   if(r&&r.cls>=2&&last.color!==g.me[0]&&g.an.pv&&p<g.mv.length+1){const W=g.me==='white',a=narrate(g.fens[p],g.an.pv[p],W,material(g.fens[p],W));
     if(a.mate||a.d>0)c+=`<div class="why"><b>L'adversaire s'est trompé, tu pouvais en profiter :</b> ${a.txt.join(', puis ')}. ${a.mate?'':bilan(a.d)}</div>`}
