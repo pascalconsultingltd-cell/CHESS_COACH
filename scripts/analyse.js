@@ -29,4 +29,5 @@ async function getJson(u){const r=await fetch(u,{headers:{'User-Agent':'chess-co
   for(const a of archives.slice(-2))games.push(...(await getJson(a)).games.filter(g=>g.rules==='chess'&&g.pgn&&!db[g.url]));
   games.sort((a,b)=>b.end_time-a.end_time);fs.mkdirSync(path.dirname(file),{recursive:true});
   for(const g of games.slice(0,MAX)){db[g.url]=await analyse(g);fs.writeFileSync(file,JSON.stringify(db));console.log('analysed',g.url)}
-  console.log(`${Math.min(games.length,MAX)} new, ${Math.max(0,games.length-MAX)} left`);sf.kill()})().catch(e=>{console.error(e);sf.kill();process.exit(1)});
+  const left=Math.max(0,games.length-MAX);console.log(`${Math.min(games.length,MAX)} new, ${left} left`);
+  if(process.env.GITHUB_OUTPUT)fs.appendFileSync(process.env.GITHUB_OUTPUT,`left=${left}\n`);sf.kill()})().catch(e=>{console.error(e);sf.kill();process.exit(1)});

@@ -253,12 +253,21 @@ function progress(){const G=filtered(),mon=t=>{const d=new Date(t*1000);d.setHou
     <small>Perf = classement moyen des adversaires + 400 × (2 × score − 1). Choisis une cadence en haut pour comparer.</small></div>
     <div class="card"><h3>Fatigue et tilt</h3><table>${head}${row('parties 1-3 de la séance',G.filter(g=>g.sIdx<=3))}${row('parties 4-6',G.filter(g=>g.sIdx>3&&g.sIdx<=6))}${row('partie 7 et plus',G.filter(g=>g.sIdx>6))}
     ${row('après 2 défaites de suite',G.filter(g=>g.tilt))}${row('autres',G.filter(g=>!g.tilt))}</table><small>Séance = parties à moins de 45 min d'écart. Règle : pause après 2 défaites d'affilée.</small></div>`}
-function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={};
+// kind of a real mistake (game still open): what Stockfish's lines show
+function errKind(g,i){const W=g.me==='white',m0=material(g.fens[i],W),ref=narrate(g.fens[i+1],g.an.pv[i+1],W,m0),best=narrate(g.fens[i],g.an.pv[i],W,m0),rep=g.an.pv[i+1][0],B=fenBoard(g.fens[i+1]);
+  if(ref.mate)return'Mat laissé';
+  if(ref.d<0){const cap=rep&&at(B,rep.slice(2,4));return cap?[rep.slice(2,4)===g.mv[i].to?'Pièce posée en prise':'Pièce laissée sans défense',NAMES[cap.toLowerCase()]]:'Tactique vue trop tard (fourchette, clouage…)'}
+  return best.mate||best.d>ref.d?'Occasion ratée (il fallait prendre ou attaquer)':'Coup trop passif ou mal placé'}
+function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={},kinds={};
+  G.filter(g=>g.an.pv).forEach(g=>{const s=g.me==='white'?1:-1;g.rv.R.forEach((r,i)=>{if(r.cls<2||g.mv[i].color!==g.me[0])return;const w=wp(g.an.ev[i]*s);if(w<10||w>90)return;const[k,p]=[].concat(errKind(g,i));(kinds[k]=kinds[k]||[]).push([g,i,p])})});
+  const pieces=a=>{const n={};a.forEach(x=>x[2]&&(n[x[2]]=(n[x[2]]||0)+1));const t=Object.keys(n).sort((x,y)=>n[y]-n[x]).map(x=>x+' '+n[x]).join(', ');return t?' <small>('+t+')</small>':''};
+  const nK=Object.values(kinds).reduce((a,v)=>a+v.length,0),link=([g,i])=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${i+1}">${day(g.end).slice(0,5)} ${g.opp}, coup ${Math.floor(i/2)+1}</a>`;
+  const kindCard=nK?`<div class="card"><h3>Type de tes erreurs</h3><small>${nK} erreurs et gaffes quand la partie était encore ouverte.</small>${Object.keys(kinds).sort((a,b)=>kinds[b].length-kinds[a].length).map(k=>`<p><b>${k} : ${kinds[k].length} (${Math.round(kinds[k].length/nK*100)} %)</b>${pieces(kinds[k])}<br>${kinds[k].slice(0,6).map(link).join(' · ')}</p>`).join('')}</div>`:'';
   G.forEach(g=>{g.rv.R.forEach((r,i)=>r.flags.forEach(f=>(cnt[f.k]=cnt[f.k]||[]).push([g,i])));const o=g.open.split(' ').slice(0,3).join(' ')||'?';(op[o]=op[o]||[]).push(g)});
   const acc=a=>a.length?Math.round(avg(a.map(g=>g.rv.acc)))+' %':'–',per=(a,k)=>a.length?(a.reduce((s,g)=>s+g.rv.n[k],0)/a.length).toFixed(1):'–';
   $('errors').innerHTML=G.length?`<div class="card"><h3>${G.length} parties analysées</h3><table><tr><th></th><th>précision</th><th>gaffes/partie</th><th>erreurs/partie</th></tr>
     ${[['Toutes',G],['Blancs',G.filter(g=>g.me==='white')],['Noirs',G.filter(g=>g.me==='black')]].map(([l,a])=>`<tr><td>${l}</td><td>${acc(a)}</td><td>${per(a,2)}</td><td>${per(a,1)}</td></tr>`).join('')}</table></div>
-    <div class="card"><h3>Tes erreurs qui reviennent</h3>${Object.keys(cnt).sort((a,b)=>cnt[b].length-cnt[a].length).map(k=>`<p><b>${FLAGS[k]} : ${cnt[k].length}</b><br>${cnt[k].slice(0,8).map(([g,i])=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${i+1}">${day(g.end).slice(0,5)} ${g.opp}, coup ${Math.floor(i/2)+1}</a>`).join(' · ')}</p>`).join('')||'Rien de repéré.'}</div>
+    ${kindCard}<div class="card"><h3>Tes pièges connus</h3>${Object.keys(cnt).sort((a,b)=>cnt[b].length-cnt[a].length).map(k=>`<p><b>${FLAGS[k]} : ${cnt[k].length}</b><br>${cnt[k].slice(0,8).map(([g,i])=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${i+1}">${day(g.end).slice(0,5)} ${g.opp}, coup ${Math.floor(i/2)+1}</a>`).join(' · ')}</p>`).join('')||'Rien de repéré.'}</div>
     <div class="card"><h3>Par ouverture</h3><table><tr><th></th><th>parties</th><th>précision</th><th>perf</th></tr>${Object.keys(op).sort((a,b)=>op[b].length-op[a].length).slice(0,8).map(o=>`<tr><td>${o}</td><td>${op[o].length}</td><td>${acc(op[o])}</td><td>${perf(op[o])}</td></tr>`).join('')}</table></div>`
     :'<div class="card">Aucune partie analysée. Appuie sur « Analyser 10 ».</div>'}
 // ---------- game view ----------
@@ -300,7 +309,7 @@ function show(){if(S.x)return showX();const g=S.g,p=S.ply,flip=g.me==='black',la
     if(a.mate||a.d>0)c+=`<div class="why"><b>L'adversaire s'est trompé, tu pouvais en profiter :</b> ${a.txt.join(', puis ')}. ${a.mate?'':bilan(a.d)}</div>`}
   if(r)c+=r.flags.map(f=>`<div class="flag"><b>${FLAGS[f.k]}</b> : ${f.t}</div>`).join('');
   if(!g.an)c+='<br><small>Appuie sur « Analyser » pour voir les erreurs.</small>';
-  c+='<br><small>Touche une pièce sur l\'échiquier pour explorer tes propres coups.</small>';
+  c+='<br><small>Touche une case de l\'échiquier pour explorer tes propres coups.</small>';
   $('comment').innerHTML=c;
   $('moves').innerHTML=g.mv.map((m,i)=>(i%2?'':`<span class="n">${i/2+1}.</span>`)+`<span data-p="${i+1}" class="${i+1===p?'cur ':''}${m.color===g.me[0]?'mine ':''}${i<O.plies?(m.color===g.me[0]?'bm ':'bh '):''}${rv?'c'+rv.R[i].cls:''}">${m.san}${rv?['','?!','?','??'][rv.R[i].cls]+(rv.R[i].flags.length?' •':''):''}</span>`).join(' ');
   $('moves').querySelector('.cur')?.scrollIntoView({block:'nearest'})}
@@ -316,9 +325,15 @@ $('board').onclick=e=>{const g=S.g;if(!g)return;const flip=g.me==='black',b=$('b
   if(x<0||x>7||y<0||y>7)return;const sq=sqn(flip?7-x:x,flip?y:7-y);
   if(!S.x)S.x={fens:[g.fens[S.ply]],ucis:[],sel:null};
   const X=S.x,c=new Chess(xFen()),own=p=>p&&p.color===c.turn();
-  if(X.sel&&xPlay(X.sel+sq)){}else X.sel=own(c.get(sq))&&X.sel!==sq?sq:null;
-  if(!X.ucis.length&&!X.sel)S.x=null;show()};
+  // tap a destination: the only piece that can go there moves; if several can, the engine's choice, else tap one of them
+  if(X.to&&X.cand.includes(sq))xPlay(sq+X.to);
+  else if(X.sel&&xPlay(X.sel+sq)){}
+  else if(own(c.get(sq))){X.sel=X.sel===sq?null:sq;X.to=null}
+  else{const ms=c.moves({verbose:true}).filter(m=>m.to===sq),b=SFC[xFen()]?.best,pick=ms.length===1?ms[0]:ms.find(m=>b&&m.from+m.to===b.slice(0,4));
+    X.sel=null;X.to=null;if(pick)xPlay(pick.from+pick.to+(pick.promotion||''));else if(ms.length){X.to=sq;X.cand=ms.map(m=>m.from)}}
+  if(!X.ucis.length&&!X.sel&&!X.to)S.x=null;show()};
 function showX(){const g=S.g,X=S.x,flip=g.me==='black',W=g.me==='white',fen=xFen(),c=new Chess(fen),r=SFC[fen],last=X.ucis[X.ucis.length-1],myTurn=(c.turn()==='w')===W;let extra='';
+  if(X.to)extra=X.cand.map(s=>{const[a,b]=sqXY(s,flip);return `<rect x="${a}" y="${b}" width="1" height="1" fill="#3b6fd4" opacity=".35"/>`}).join("");
   if(X.sel){const[a,b]=sqXY(X.sel,flip);extra=`<rect x="${a}" y="${b}" width="1" height="1" fill="#3b6fd4" opacity=".35"/>`+c.moves({square:X.sel,verbose:true}).map(m=>{const[p,q]=sqXY(m.to,flip);return `<circle cx="${p+.5}" cy="${q+.5}" r=".16" fill="#000" opacity=".28"/>`}).join('')}
   $('board').innerHTML=boardSvg(fen,flip,last,r&&r.best?[[r.best,'#ffaa00']]:[],extra);
   const sgn=W?1:-1,ev=!r?'':r.mt!==null?(r.mt*sgn>0?'mat en '+Math.abs(r.mt)+' pour toi':'mat en '+Math.abs(r.mt)+' contre toi'):((r.ev*sgn>0?'+':'')+(r.ev*sgn/100).toFixed(1)+' pour toi');
@@ -327,7 +342,7 @@ function showX(){const g=S.g,X=S.x,flip=g.me==='black',W=g.me==='white',fen=xFen
   if(c.game_over())h+=`<br><b>${c.in_checkmate()?(myTurn?'Tu es mat.':'Mat, tu gagnes !'):'Partie nulle.'}</b>`;
   else if(!r){h+='<br>Le moteur calcule…';xEval(fen)}
   else h+=`<span class="ev">${ev}</span><br>${myTurn?'À toi':'À lui'} de jouer. Meilleur coup : <b>${narrate(fen,[r.best],W,material(fen,W)).txt[0]||say(fen,r.best)}</b> (flèche orange).`;
-  h+=`<div class="row" style="margin:8px 0 0"><button class="light" data-x="back">◀ Annuler</button><button data-x="best"${r&&r.best?'':' disabled'}>Jouer le meilleur ▶</button><button class="light" data-x="quit">Quitter</button></div><small>Touche une pièce puis sa case pour jouer ton coup. ◀ ▶ annulent ou jouent le meilleur coup.</small>`;
+  h+=`<div class="row" style="margin:8px 0 0"><button class="light" data-x="back">◀ Annuler</button><button data-x="best"${r&&r.best?'':' disabled'}>Jouer le meilleur ▶</button><button class="light" data-x="quit">Quitter</button></div><small>Touche la case d'arrivée pour jouer un coup (si plusieurs pièces peuvent y aller, touche ensuite la pièce en bleu). ◀ ▶ annulent ou jouent le meilleur coup.</small>`;
   $('comment').innerHTML=h}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-x]');if(!b||!S.x)return;const a=b.dataset.x;if(a==='back')xBack();else if(a==='best')xBest();else{S.x=null;show()}});
 // ---------- actions ----------
