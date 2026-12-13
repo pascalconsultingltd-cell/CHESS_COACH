@@ -1,0 +1,22 @@
+# Analyses new chess.com games every 3 hours and commits data/<user>.json, which the app reads.
+name: Analyse games
+on:
+  schedule: [{cron: '17 */3 * * *'}]
+  workflow_dispatch:
+  push: {paths: ['scripts/**', '.github/workflows/analyse.yml']}
+permissions: {contents: write}
+concurrency: analyse
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node scripts/analyse.js spascal
+      - run: |
+          git add data
+          git diff --cached --quiet && exit 0
+          git -c user.name=github-actions -c user.email=41898283+github-actions[bot]@users.noreply.github.com commit -m "Analyses: new games"
+          git pull --rebase && git push
