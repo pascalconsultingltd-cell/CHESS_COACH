@@ -63,14 +63,15 @@
     .flag{background:#fff3e6;border-left:4px solid #e46c00;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px}
     .ev{float:right;font-weight:800}
     a.j{color:#173b32;cursor:pointer;text-decoration:underline}
+    details{margin:4px 0}summary{cursor:pointer}h4{margin:10px 0 4px}
     /* laptop: one screen, only inner panels scroll; a game uses the full width */
     @media (min-width:1100px){
       body{height:100vh;overflow:hidden}
       main{width:100%;height:100vh;padding:8px 14px;display:flex;flex-direction:column}
       #top{display:flex;align-items:center;gap:10px}
-      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:330px}
+      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:560px}
       .status{position:static;margin:0;padding:2px 0}
-      #games,#progress,#errors{flex:1;overflow:auto;min-height:0}
+      #games,#progress,#errors,#openings,#tactics{flex:1;overflow:auto;min-height:0}
       #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px}
       #game:not([hidden]){flex:1;min-height:0;display:flex;gap:14px;overflow:hidden}
       #gleft{flex:none;width:min(calc(100vh - 150px),calc(100vw - 520px))}
@@ -88,12 +89,14 @@
   <h1>Coach échecs</h1>
   <div class="row"><input id="user" placeholder="pseudo chess.com" autocapitalize="off"><button id="load">Charger</button></div>
   <div class="row"><select id="tc"></select><select id="depth"><option value="12">Rapide</option><option value="16" selected>Normal</option><option value="20">Précis</option></select><button id="batch" class="light">Analyser 10</button></div>
-  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button></nav>
+  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button><button data-tab="openings">Ouvertures</button><button data-tab="tactics">Tactiques</button></nav>
   </header>
   <div id="status" class="status"></div>
   <section id="games"><div id="list"></div><button id="more" class="light" hidden>Mois précédent</button></section>
   <section id="progress" hidden></section>
   <section id="errors" hidden></section>
+  <section id="openings" hidden></section>
+  <section id="tactics" hidden></section>
   <section id="game" hidden>
     <div id="gleft"><div class="row"><button id="back" class="light">← Parties</button><b id="gtitle"></b></div>
     <div id="board"></div></div>
@@ -116,7 +119,7 @@ const S={user:localStorage.user||'spascal',stored:{},archives:[],loaded:0,games:
 const status=t=>$('status').textContent=t;
 // one section at a time: a tab, or the open game
 function layout(){const t=document.querySelector('.tabs .on').dataset.tab;
-  $('games').hidden=!(t==='games'&&!S.inGame);$('progress').hidden=!(t==='progress'&&!S.inGame);$('errors').hidden=!(t==='errors'&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
+  $('games').hidden=!(t==='games'&&!S.inGame);for(const x of ['progress','errors','openings','tactics'])$(x).hidden=!(t===x&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
 $('user').value=S.user;
 // chess.com public API, no key needed
 async function getJson(u){const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw new Error(r.status===404?'pseudo inconnu':'chess.com '+r.status);return r.json()}
@@ -266,7 +269,7 @@ function render(){const G=filtered();
   $('list').innerHTML=G.map(g=>{const rv=review(g),k=S.games.indexOf(g);return `<div class="g" data-k="${k}"><span class="dot ${g.me}"></span><span>${g.opp} (${g.oppR})</span><span class="res r${String(g.res).replace('.','')}">${g.res===1?'V':g.res===0?'D':'N'}</span>
     <small>${day(g.end)} · ${g.tc} · ${g.how}${rv?` · <b>${Math.round(rv.acc)} %</b> · <span class="c3">${rv.n[2]}??</span> <span class="c2">${rv.n[1]}?</span>`:''}${g.tilt?' · <b style="color:#c43d35">tilt</b>':''}<br>${g.open.slice(0,60)}</small></div>`}).join('')||'<div class="card">Aucune partie.</div>';
   $('more').hidden=S.loaded>=S.archives.length;
-  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors()}
+  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors();if(!$('openings').hidden)openingsTab();if(!$('tactics').hidden)tacticsTab()}
 function progress(){const G=filtered(),mon=t=>{const d=new Date(t*1000);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getTime()},wk={};
   G.forEach(g=>(wk[mon(g.end)]=wk[mon(g.end)]||[]).push(g));
   const row=(l,a)=>`<tr><td>${l}</td><td>${a.length}</td><td>${a.length?Math.round(avg(a.map(g=>g.res))*100)+' %':'–'}</td><td>${perf(a)}</td><td>${perf(a.filter(g=>g.me==='white'))}</td><td>${perf(a.filter(g=>g.me==='black'))}</td></tr>`;
@@ -292,6 +295,39 @@ function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={},kinds={};
     ${kindCard}<div class="card"><h3>Tes pièges connus</h3>${Object.keys(cnt).sort((a,b)=>cnt[b].length-cnt[a].length).map(k=>`<p><b>${FLAGS[k]} : ${cnt[k].length}</b><br>${cnt[k].slice(0,8).map(([g,i])=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${i+1}">${day(g.end).slice(0,5)} ${g.opp}, coup ${Math.floor(i/2)+1}</a>`).join(' · ')}</p>`).join('')||'Rien de repéré.'}</div>
     <div class="card"><h3>Par ouverture</h3><table><tr><th></th><th>parties</th><th>précision</th><th>perf</th></tr>${Object.keys(op).sort((a,b)=>op[b].length-op[a].length).slice(0,8).map(o=>`<tr><td>${o}</td><td>${op[o].length}</td><td>${acc(op[o])}</td><td>${perf(op[o])}</td></tr>`).join('')}</table></div>`
     :'<div class="card">Aucune partie analysée. Appuie sur « Analyser 10 ».</div>'}
+// link to a game at ply p
+const lk=(g,p,t='')=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${p}">${day(g.end).slice(0,5)} ${g.opp}${t}, coup ${Math.max(1,Math.ceil(p/2))}</a>`;
+function openingsTab(){const G=filtered(),grp=(f)=>{const o={};G.forEach(g=>{const k=f(g);(o[k]=o[k]||[]).push(g)});return Object.entries(o).sort((a,b)=>b[1].length-a[1].length)};
+  const rows=list=>list.map(([k,a])=>{const n=r=>a.filter(g=>g.res===r).length,an=a.filter(g=>review(g));
+    return `<details><summary><b>${k}</b> · ${a.length} partie${a.length>1?'s':''} · ${n(1)}V ${n(.5)}N ${n(0)}D · perf ${perf(a)}${an.length?' · précision '+Math.round(avg(an.map(g=>g.rv.acc)))+' %':''}</summary><p>${a.map(g=>lk(g,openings(g).plies,' '+(g.res===1?'✓':g.res===0?'✗':'='))).join(' · ')}</p></details>`}).join('');
+  const side=(c,t)=>{const a=G.filter(g=>g.me===c);return `<div class="card"><h3>${t} (${a.length})</h3><h4>Tes ouvertures</h4>${rows(grp(g=>g.me===c?openings(g).mine:null).filter(([k])=>k!=='null'))}
+    <h4>Ses ouvertures contre toi</h4>${rows(grp(g=>g.me===c?openings(g).his:null).filter(([k])=>k!=='null'))}</div>`};
+  $('openings').innerHTML=G.length?side('white','Avec les blancs')+side('black','Avec les noirs')+'<small>Le lien ouvre la partie à la fin de l\'ouverture. ✓ victoire, ✗ défaite, = nulle.</small>':'<div class="card">Aucune partie.</div>'}
+// tactics in a game: forks, pins and mates found, missed or suffered; sacrifices Stockfish approves ("brillant")
+const THEMES={fork:['Fourchette','fork'],pin:['Clouage','pin'],mate:['Mat en 1, 2 ou 3','mateIn2']};
+function tactics1(g){if(g.tac||!g.an||!g.an.pv||!review(g))return g.tac;const T=[],W=g.me==='white',s=W?1:-1;
+  const theme=t=>/échec et mat/.test(t)?'mate':/fourchette/.test(t)?'fork':/cloue/.test(t)?'pin':null;
+  g.mv.forEach((m,i)=>{const mine=m.color===g.me[0],r=g.rv.R[i],u=m.from+m.to+(m.promotion||''),mw=m.color==='w',m0=material(g.fens[i],mw);
+    // a tactic counts only if the engine line after it wins 2+ points or mates
+    const tac=line=>{const n=narrate(g.fens[i],line,mw,m0),t=theme(n.txt[0]||'');return t&&(t==='mate'||n.mate||n.d>=2)?t:null};
+    const played=tac([u,...(g.an.pv[i+1]||[])]),mt=g.an.mt,mateFor=j=>mt[j]!=null&&mt[j]!==0&&(mt[j]>0)===mw&&Math.abs(mt[j])<=3;
+    if(played)T.push({t:played,i,who:mine?'fait':'subi'});
+    else if(mateFor(i)&&!mateFor(i+1)&&mine)T.push({t:'mate',i,who:'raté'});
+    else if(mine&&r.cls>=1&&r.best){const b=tac(g.an.pv[i]||[]);if(b)T.push({t:b,i,who:'raté'})}
+    // sacrifice: he takes the piece just moved (knight or more), still down 2+ after the next exchange, yet the move costs under 2 %
+    const w=mw?wp(g.an.ev[i]):100-wp(g.an.ev[i]);const rep=(g.an.pv[i+1]||[])[0];if(r.loss<2&&w>15&&w<90&&VAL[m.piece]>=3&&VAL[m.piece]<100&&rep&&rep.slice(2,4)===m.to){const c=new Chess(g.fens[i]);c.move({from:m.from,to:m.to,promotion:m.promotion});const d=[];
+      for(const v of (g.an.pv[i+1]||[]).slice(0,3)){if(!c.move({from:v.slice(0,2),to:v.slice(2,4),promotion:v[4]}))break;d.push(material(c.fen(),mw)-m0)}
+      if(d.length===3&&d[0]<=-2&&d[2]<=-2)T.push({t:'brillant',i,who:mine?'fait':'subi'})}});
+  return g.tac=T}
+function tacticsTab(){const G=filtered().filter(g=>tactics1(g)),all=[];G.forEach(g=>g.tac.forEach(x=>all.push([g,x])));
+  const pick=(t,w)=>all.filter(([g,x])=>x.t===t&&x.who===w),links=a=>a.length?a.slice(0,15).map(([g,x])=>lk(g,x.i+1)).join(' · '):'<small>aucun</small>';
+  const br=t=>`<p><b>${t==='fait'?'Tes coups brillants':'Ses coups brillants'} : ${pick('brillant',t).length}</b><br>${links(pick('brillant',t))}</p>`;
+  $('tactics').innerHTML=G.length?`<div class="card"><h3>Coups brillants (sacrifices)</h3><small>Une pièce laissée ou donnée, et Stockfish dit que c'est bon.</small>${br('fait')}${br('subi')}
+    <a href="https://lichess.org/training/sacrifice" target="_blank" rel="noopener">S'entraîner aux sacrifices (lichess)</a></div>`+
+    Object.entries(THEMES).map(([k,[n,lt]])=>`<div class="card"><h3>${n}</h3><p><b>Tu l'as trouvée : ${pick(k,'fait').length}</b><br>${links(pick(k,'fait'))}</p>
+    <p><b>Tu l'as ratée : ${pick(k,'raté').length}</b><br>${links(pick(k,'raté'))}</p><p><b>Il te l'a faite : ${pick(k,'subi').length}</b><br>${links(pick(k,'subi'))}</p>
+    <a href="https://lichess.org/training/${lt}" target="_blank" rel="noopener">S'entraîner : problèmes « ${n} » sur lichess</a></div>`).join('')+
+    `<small>${G.length} parties analysées. Pour « ratée », la flèche orange montre la tactique qu'il fallait jouer.</small>`:'<div class="card">Aucune partie analysée.</div>'}
 // ---------- game view ----------
 function openGame(g,ply){S.g=parse(g);S.x=null;S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
   S.inGame=true;layout();$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
@@ -325,6 +361,7 @@ function show(){if(S.x)return showX();const g=S.g,p=S.ply,flip=g.me==='black',la
   if(g.an)c=`<span class="ev">${evTxt(g,p)}</span>`+c;
   if(r&&r.cls)c+=`<br><span class="c${r.cls}">${['','Imprécision','Erreur','Gaffe'][r.cls]}</span> : −${Math.round(r.loss)} % de chances de gagner.${r.best?` Mieux : <b>${say(g.fens[p-1],r.best)}</b> (flèche orange).`:''}`;
   else if(r){const s=g.me==='white'?1:-1,w=wp(g.an.ev[p-1]*s),mine=last.color===g.me[0];
+    if((tactics1(g)||[]).some(x=>x.t==='brillant'&&x.i===p-1))c+='<br><b style="color:#1baca6">Coup brillant !!</b> <small>Une pièce donnée, et Stockfish dit que c\'est bon.</small>';
     c+=`<br><small>${mine&&w<8?'Position déjà perdue : ce coup ne change plus le résultat.':mine&&w>92&&r.best?'Position gagnante, ce coup la garde.':'Bon coup'+(!r.best?' : le meilleur':'')+'.'}</small>`}
   if(r&&r.cls&&last.color===g.me[0])c+=`<div class="why">${explain(g,p-1)}</div>`+(g.an.pv&&r.best?compare(g,p-1):'');
   if(r&&r.cls>=2&&last.color!==g.me[0]&&g.an.pv&&p<g.mv.length+1){const W=g.me==='white',a=narrate(g.fens[p],g.an.pv[p],W,material(g.fens[p],W));
