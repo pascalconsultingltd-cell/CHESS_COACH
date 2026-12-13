@@ -63,7 +63,7 @@
     .flag{background:#fff3e6;border-left:4px solid #e46c00;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px}
     .ev{float:right;font-weight:800}
     a.j{color:#173b32;cursor:pointer;text-decoration:underline}
-    details{margin:4px 0}summary{cursor:pointer}h4{margin:10px 0 4px}
+    details{margin:4px 0}summary{cursor:pointer}.op summary{display:flex;align-items:center;gap:12px;list-style:none}.op summary svg{width:110px;flex:none;border-radius:4px}h4{margin:10px 0 4px}
     /* laptop: one screen, only inner panels scroll; a game uses the full width */
     @media (min-width:1100px){
       body{height:100vh;overflow:hidden}
@@ -299,7 +299,8 @@ function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={},kinds={};
 const lk=(g,p,t='')=>`<a class="j" data-k="${S.games.indexOf(g)}" data-p="${p}">${day(g.end).slice(0,5)} ${g.opp}${t}, coup ${Math.max(1,Math.ceil(p/2))}</a>`;
 function openingsTab(){const G=filtered(),grp=(f)=>{const o={};G.forEach(g=>{const k=f(g);(o[k]=o[k]||[]).push(g)});return Object.entries(o).sort((a,b)=>b[1].length-a[1].length)};
   const rows=list=>list.map(([k,a])=>{const n=r=>a.filter(g=>g.res===r).length,an=a.filter(g=>review(g));
-    return `<details><summary><b>${k}</b> · ${a.length} partie${a.length>1?'s':''} · ${n(1)}V ${n(.5)}N ${n(0)}D · perf ${perf(a)}${an.length?' · précision '+Math.round(avg(an.map(g=>g.rv.acc)))+' %':''}</summary><p>${a.map(g=>lk(g,openings(g).plies,' '+(g.res===1?'✓':g.res===0?'✗':'='))).join(' · ')}</p></details>`}).join('');
+    const g0=a[0],pl=openings(g0).plies; // position where the name applies, from the first game of the group
+    return `<details class="op"><summary>${boardSvg(g0.fens[pl],g0.me==='black',g0.mv[pl-1]&&g0.mv[pl-1].from+g0.mv[pl-1].to,[])}<span><b>${k}</b> · ${a.length} partie${a.length>1?'s':''} · ${n(1)}V ${n(.5)}N ${n(0)}D · perf ${perf(a)}${an.length?' · précision '+Math.round(avg(an.map(g=>g.rv.acc)))+' %':''}</span></summary><p>${a.map(g=>lk(g,openings(g).plies,' '+(g.res===1?'✓':g.res===0?'✗':'='))).join(' · ')}</p></details>`}).join('');
   const side=(c,t)=>{const a=G.filter(g=>g.me===c);return `<div class="card"><h3>${t} (${a.length})</h3><h4>Tes ouvertures</h4>${rows(grp(g=>g.me===c?openings(g).mine:null).filter(([k])=>k!=='null'))}
     <h4>Ses ouvertures contre toi</h4>${rows(grp(g=>g.me===c?openings(g).his:null).filter(([k])=>k!=='null'))}</div>`};
   $('openings').innerHTML=G.length?side('white','Avec les blancs')+side('black','Avec les noirs')+'<small>Le lien ouvre la partie à la fin de l\'ouverture. ✓ victoire, ✗ défaite, = nulle.</small>':'<div class="card">Aucune partie.</div>'}
@@ -312,7 +313,7 @@ function tactics1(g){if(g.tac||!g.an||!g.an.pv||!review(g))return g.tac;const T=
     const tac=line=>{const n=narrate(g.fens[i],line,mw,m0),t=theme(n.txt[0]||'');return t&&(t==='mate'||n.mate||n.d>=2)?t:null};
     const played=tac([u,...(g.an.pv[i+1]||[])]),mt=g.an.mt,mateFor=j=>mt[j]!=null&&mt[j]!==0&&(mt[j]>0)===mw&&Math.abs(mt[j])<=3;
     if(played)T.push({t:played,i,who:mine?'fait':'subi'});
-    else if(mateFor(i)&&!mateFor(i+1)&&mine)T.push({t:'mate',i,who:'raté'});
+    else if(mateFor(i)&&!(mt[i+1]!=null&&mt[i+1]!==0&&(mt[i+1]>0)===mw)&&mine)T.push({t:'mate',i,who:'raté'});
     else if(mine&&r.cls>=1&&r.best){const b=tac(g.an.pv[i]||[]);if(b)T.push({t:b,i,who:'raté'})}
     // sacrifice: he takes the piece just moved (knight or more), still down 2+ after the next exchange, yet the move costs under 2 %
     const w=mw?wp(g.an.ev[i]):100-wp(g.an.ev[i]);const rep=(g.an.pv[i+1]||[])[0];if(r.loss<2&&w>15&&w<90&&VAL[m.piece]>=3&&VAL[m.piece]<100&&rep&&rep.slice(2,4)===m.to){const c=new Chess(g.fens[i]);c.move({from:m.from,to:m.to,promotion:m.promotion});const d=[];
