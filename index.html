@@ -345,11 +345,13 @@ const SR=JSON.parse(localStorage.sr||'{}'),DAY=864e5,BOX=[0,1,3,7,21,60];
 const srDue=id=>!SR[id]||SR[id].d<=Date.now();
 function srSet(id,ok){const b=ok?Math.min((SR[id]?SR[id].b:0)+1,5):0;SR[id]={b,d:Date.now()+BOX[b]*DAY};localStorage.sr=JSON.stringify(SR)}
 // exercises from my games: my real mistakes (game still open) and mates in 1-3 for either side (first move of each mating run)
-function pool(){const E=[],M=[];filtered().filter(g=>review(g)&&g.an.pv).forEach(g=>{const s=g.me==='white'?1:-1,mt=g.an.mt,mf=(j,w)=>mt[j]!=null&&mt[j]!==0&&(mt[j]>0)===w&&Math.abs(mt[j])<=3;
+function pool(){const E=[],M=[],Q=[];filtered().filter(g=>review(g)&&g.an.pv).forEach(g=>{const s=g.me==='white'?1:-1,mt=g.an.mt,mf=(j,w)=>mt[j]!=null&&mt[j]!==0&&(mt[j]>0)===w&&Math.abs(mt[j])<=3;
   g.rv.R.forEach((r,i)=>{const mw=g.mv[i].color==='w';
     if(g.mv[i].color===g.me[0]&&r.cls>=2&&r.best){const w=wp(g.an.ev[i]*s);if(w>=10&&w<=90)E.push({kind:'err',id:g.url+'#'+i,g,i,fen:g.fens[i],best:r.best,ev:g.an.ev[i]*(mw?1:-1),loss:r.loss})}
+    // king checked by the queen, game still open: either side
+    if(i&&g.mv[i-1].piece==='q'&&g.mv[i-1].san.includes('+')){const w=wp(g.an.ev[i]*(mw?1:-1));if(w>=15&&w<=97)Q.push({kind:'qchk',id:g.url+'#q'+i,g,i,fen:g.fens[i],n:3,pv:g.an.pv[i]})}
     if(mf(i,mw)&&!mf(i-2,mw))M.push({kind:'mate',id:g.url+'#m'+i,g,i,fen:g.fens[i],n:Math.abs(mt[i]),pv:g.an.pv[i]})})});
-  return{E,M}}
+  return{E,M,Q}}
 // pieces that can be won: best exchange sequence on the square (least valuable attacker first, legal moves) gains material
 function see(ch,sq){const c=ch.moves({verbose:true}).filter(m=>m.to===sq&&m.captured).sort((x,y)=>VAL[x.piece]-VAL[y.piece])[0];if(!c)return 0;
   ch.move(c);const v=VAL[c.captured]-see(ch,sq);ch.undo();return Math.max(0,v)}
@@ -373,6 +375,7 @@ function trStart(t){TR={start:t.fen,sel:null,last:null,arrows:[],...t,moves:0,le
   TR.flip=t.fen.split(' ')[1]==='b';const who=TR.flip?'Les noirs':'Les blancs';
   TR.msg=t.kind==='err'?`${who} jouent. Dans ta partie contre ${t.g.opp} (coup ${Math.ceil((t.i+1)/2)}), tu as fait une erreur ici. Trouve le bon coup.`
     :t.kind==='mate'?`${who} jouent et font mat en ${t.n}. Partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}.`
+    :t.kind==='qchk'?`${who} jouent : leur roi est en échec par la dame (partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}). Tiens 3 échecs sans rien perdre : à chaque coup, regarde ses échecs suivants. Un échec qui attaque aussi une pièce non défendue, c'est la perte.`
     :t.kind==='play'?`Partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}. Ici tu avais joué ${desc(t.g.mv[t.i])} (flèche rouge). Rejoue la suite contre un bot de niveau ${t.R}. À toi.`
     :t.kind==='hang'?`Touche toutes les pièces qu'on peut prendre gratuitement (les tiennes et les siennes), puis « Vérifier ».`:ENDS[t.end][3];
   trShow();$('trainer').scrollIntoView({block:'nearest'})}
@@ -401,6 +404,13 @@ async function trMove(u){const t=TR,c=new Chess(t.fen),m=c.move({from:u.slice(0,
     if(t.kind==='mate'){if(c.in_checkmate())return trEnd(true,'Échec et mat !');const r=await sf(t.fen,12);
       if(r.mate==null||r.mate>0||-r.mate>t.left-1){t.fen=t.start;t.last=null;t.left=t.n;return trSolution()}
       c.move({from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]});t.fen=c.fen();t.last=r.best.slice(0,4);t.left--;t.msg=`Il joue ${desc(c.history({verbose:true}).pop())}. Continue : mat en ${t.left}.`;return trShow()}
+    if(t.kind==='qchk'){const a=await sf(before,12),ref=a.mate!=null?(a.mate>0?100:0):wp(a.cp);if(c.in_checkmate())return trEnd(true,'Et en plus tu fais mat !');
+      const r=await sf(t.fen,12),w=winAfter(r);
+      if(ref-w>8){t.fen=before;t.last=null;t.arrows=[[a.best,'#ffaa00'],[m.from+m.to,'#e0281e']];return trEnd(false,`Ce coup te coûte ${Math.round(ref-w)} % de chances de gagner. Mieux : ${say(before,a.best)} (flèche orange).`+((x=>x.length?' Puis : '+x.join(', puis ')+'.':'')(narrate(before,a.pv,mw,material(before,mw)).txt.slice(1,4))))}
+      if(!--t.left)return trEnd(true,'Tu as tenu 3 coups sans rien perdre.');
+      const m2=c.move({from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]});t.fen=c.fen();t.last=r.best.slice(0,4);
+      if(!c.in_check())return trEnd(true,`Il joue ${desc(m2)} : plus d'échec, ton roi est à l'abri.`);
+      t.msg=`Il joue ${desc(m2)} : encore échec. Tiens encore ${t.left} coup${t.left>1?'s':''}.`;return trShow()}
     if(t.kind==='play'){t.arrows=[];if(playOver(c))return;const u2=await botMove(t.fen,t.R),m2=c.move({from:u2.slice(0,2),to:u2.slice(2,4),promotion:u2[4]});
       t.fen=c.fen();t.last=u2.slice(0,4);if(playOver(c))return;t.msg=`Il a joué ${desc(m2)}. À toi.`;return trShow()}
     if(t.kind==='end'){t.moves++;const lim=ENDS[t.end][2];
@@ -412,7 +422,8 @@ async function trMove(u){const t=TR,c=new Chess(t.fen),m=c.move({from:u.slice(0,
       t.msg=`Coup ${t.moves} / ${lim}. Il a joué ${desc(c.history({verbose:true}).pop())}.`;return trShow()}}
   finally{t.busy=false}}
 function trNext(){const k=TR&&TR.kind;if(!k)return;if(k==='end')return trStart({kind:'end',end:TR.end,fen:ENDS[TR.end][1]});trGo(k)}
-function trGo(k){if(k==='play'){const P=filtered().filter(g=>g.an&&g!==(TR&&TR.g)).sort((a,b)=>b.end-a.end).slice(0,20).map(playFrom).filter(Boolean);
+function trGo(k){if(k==='qchk'){const{Q}=pool(),d=Q.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id));return d.length?trStart(d[Math.floor(Math.random()*d.length)]):alert('Plus de positions à revoir aujourd\'hui.')}
+  if(k==='play'){const P=filtered().filter(g=>g.an&&g!==(TR&&TR.g)).sort((a,b)=>b.end-a.end).slice(0,20).map(playFrom).filter(Boolean);
     return P.length?trStart(P[Math.floor(Math.random()*P.length)]):alert('Analyse d\'abord quelques parties.')}
   const{E,M}=pool();
   if(k==='err'){const d=E.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>b.loss-a.loss);return d.length?trStart(d[0]):alert('Plus d\'erreurs à revoir aujourd\'hui.')}
@@ -435,7 +446,7 @@ const PLANS=[['Batterie contre h7','r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PP
   ['Cavalier en e5 et pion f4','r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPNB1/PP1N1PPP/R2Q1RK1 w - - 0 9',[['f3e5','#ffaa00'],['f2f4','#ffaa00']],'Ton fou recule en g3, le cavalier saute en e5, puis le pion f vient en f4 pour le soutenir. Ensuite la dame en f3 ou h5, ou la tour en f3 puis h3 : attaque sur le roqué.'],
   ['Échanger en d6','r1bqk2r/ppp2ppp/2nbpn2/3p4/3P1B2/2P1PN2/PP1N1PPP/R2QKB1R w KQkq - 0 6',[['f4d6','#ffaa00']],'Quand son fou arrive en d6 face au tien, prends-le (ou laisse-le prendre en g3 avec ton pion h si tu as préparé h3). Ne laisse pas ton fou se faire chasser sans refuge en h2.'],
   ['Contre pion d5 et cavalier c6','r1bqkbnr/ppp1pppp/8/3p4/1n1P1B2/4P3/PPP2PPP/RN1QKBNR w KQkq - 1 4',[['b4c2','#e0281e'],['b1a3','#ffaa00']],'Son cavalier en b4 vise c2 (fourchette roi et tour). Ta dame défend c2, mais s\'il ajoute son fou en f5, c2 tombe. Défends tout de suite : cavalier en a3, ou pion c3 avant. C\'est ta pire défense adverse.']];
-function trainTab(){const G=filtered(),{E,M}=pool(),now=Date.now(),wk=a=>G.filter(g=>g.end*1000>now-a*DAY&&g.end*1000<=now-(a-7)*DAY);
+function trainTab(){const G=filtered(),{E,M,Q}=pool(),now=Date.now(),wk=a=>G.filter(g=>g.end*1000>now-a*DAY&&g.end*1000<=now-(a-7)*DAY);
   const W1=wk(7),W0=wk(14),acc=a=>{const r=a.filter(g=>review(g));return r.length?Math.round(avg(r.map(g=>g.rv.acc)))+' %':'–'};
   const top=E.filter(e=>e.g.end*1000>now-7*DAY).sort((a,b)=>b.loss-a.loss).slice(0,3);
   const card1=`<div class="card"><h3>Ta semaine</h3><table><tr><th></th><th>parties</th><th>perf</th><th>précision</th><th>tilt</th></tr>
@@ -443,8 +454,8 @@ function trainTab(){const G=filtered(),{E,M}=pool(),now=Date.now(),wk=a=>G.filte
     <tr><td>semaine d'avant</td><td>${W0.length}</td><td>${perf(W0)}</td><td>${acc(W0)}</td><td>${W0.filter(g=>g.tilt).length}</td></tr></table>
     ${top.length?`<p><b>Tes 3 erreurs les plus chères, à refaire :</b><br>${top.map((e,k)=>`<button class="light" data-trw="${k}">${e.g.opp}, coup ${Math.ceil((e.i+1)/2)} (−${Math.round(e.loss)} %)</button>`).join(' ')}</p>`:''}</div>`;
   TR_TOP=top;
-  const dueE=E.filter(e=>srDue(e.id)).length,dueM=M.filter(e=>srDue(e.id)).length,b=(k,t)=>`<button data-tg="${k}">${t}</button>`;
-  const card2=`<div class="card"><h3>Exercices</h3><div class="row wrap">${b('err',`Mes erreurs (${dueE} à revoir)`)}${b('mate',`Trouve le mat (${dueM})`)}${b('hang','Qui peut prendre ?')}${b('play','Rejouer depuis ton erreur')}</div>
+  const dueQ=Q.filter(e=>srDue(e.id)).length,dueE=E.filter(e=>srDue(e.id)).length,dueM=M.filter(e=>srDue(e.id)).length,b=(k,t)=>`<button data-tg="${k}">${t}</button>`;
+  const card2=`<div class="card"><h3>Exercices</h3><div class="row wrap">${b('err',`Mes erreurs (${dueE} à revoir)`)}${b('mate',`Trouve le mat (${dueM})`)}${b('hang','Qui peut prendre ?')}${b('qchk',`Roi exposé (${dueQ})`)}${b('play','Rejouer depuis ton erreur')}</div>
     <div class="row wrap">${Object.entries(ENDS).map(([k,v])=>`<button class="light" data-te="${k}">Finale : ${v[0].toLowerCase()}</button>`).join('')}</div>
     <small>Un exercice raté revient demain, réussi il revient dans 1, 3, 7, 21 puis 60 jours.</small></div>`;
   const P={};G.forEach(g=>{const p=matePattern(g);if(p&&g.res!==.5)(P[p]=P[p]||{d:[],s:[]})[g.res===1?'d':'s'].push(g)});
