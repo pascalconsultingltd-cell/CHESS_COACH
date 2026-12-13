@@ -1,7 +1,7 @@
-# Analyses new chess.com games every 3 hours and commits data/<user>.json, which the app reads.
+# Checks chess.com every 15 minutes (GitHub may run it a bit late) and analyses new games and commits data/<user>.json, which the app reads.
 name: Analyse games
 on:
-  schedule: [{cron: '17 */3 * * *'}]
+  schedule: [{cron: '*/15 * * * *'}]
   workflow_dispatch:
   push: {paths: ['scripts/**', '.github/workflows/analyse.yml']}
 permissions: {contents: write}
