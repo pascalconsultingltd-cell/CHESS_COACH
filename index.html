@@ -155,9 +155,10 @@ function parse(g){if(g.mv)return g;const c=new Chess(g.fen0),mv=[],fens=[c.fen()
   Object.assign(g,{mv,fens,clk});return g}
 // ---------- engine ----------
 let SF,onLine=()=>{};
-let SFQ=Promise.resolve();
-// one search at a time: batch analysis and exploration share the engine
-const sf=(fen,depth,n=1)=>SFQ=SFQ.then(()=>sf1(fen,depth,n));
+// one search at a time; batch analysis (low) waits behind the board you are using
+const SFQ=[];let sfOn=false;
+const sf=(fen,depth,n=1,low=false)=>new Promise(res=>{SFQ.push({fen,depth,n,res,low});SFQ.sort((a,b)=>a.low-b.low);sfPump()});
+async function sfPump(){if(sfOn||!SFQ.length)return;sfOn=true;const q=SFQ.shift();try{q.res(await sf1(q.fen,q.depth,q.n))}finally{sfOn=false;sfPump()}}
 function sf1(fen,depth,n){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
   return new Promise(res=>{let o={cp:0,mate:null,pv:[]};const L=[];onLine=l=>{
     if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/),k=+(l.match(/multipv (\d+)/)||[0,1])[1],x={cp:m[1]==='cp'?+m[2]:0,mate:m[1]==='mate'?+m[2]:null,pv:(l.split(' pv ')[1]||'').split(' ').slice(0,10)};
@@ -172,7 +173,7 @@ async function analyse(g,depth){parse(g);const c=new Chess(),ev=[],mt=[],b=[],pv
   for(let i=0;i<n;i++){if(S.stop)return false;c.load(g.fens[i]);const s=c.turn()==='w'?1:-1;
     if(c.in_checkmate()){ev.push(-s*1e4);mt.push(0);b.push('');pv.push([]);continue}
     if(c.in_stalemate()||c.insufficient_material()){ev.push(0);mt.push(null);b.push('');pv.push([]);continue}
-    const r=await sf(g.fens[i],depth);
+    const r=await sf(g.fens[i],depth,1,true);
     if(r.mate!==null){const m=s*r.mate;mt.push(m);ev.push(Math.sign(m)*(1e4-Math.abs(m)*10))}else{mt.push(null);ev.push(s*r.cp)}
     b.push(r.best==='(none)'?'':r.best);pv.push(r.pv);status(`Analyse ${g.opp} : ${i+1}/${n}`);if(S.g===g)$('analyse').textContent=`${Math.round((i+1)/n*100)} %`}
   g.an={d:depth,ev,mt,b,pv};delete g.rv;localStorage['an:'+g.url]=JSON.stringify(g.an);return true}
