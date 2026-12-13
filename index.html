@@ -63,24 +63,22 @@
     .flag{background:#fff3e6;border-left:4px solid #e46c00;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px}
     .ev{float:right;font-weight:800}
     a.j{color:#173b32;cursor:pointer;text-decoration:underline}
-    /* laptop: list | board | analysis on one screen, only inner panels scroll */
+    /* laptop: one screen, only inner panels scroll; a game uses the full width */
     @media (min-width:1100px){
       body{height:100vh;overflow:hidden}
-      main{width:100%;height:100vh;padding:8px 14px;display:grid;grid-template-columns:290px 1fr;grid-template-rows:auto auto 1fr;column-gap:14px}
-      #top{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+      main{width:100%;height:100vh;padding:8px 14px;display:flex;flex-direction:column}
+      #top{display:flex;align-items:center;gap:10px}
       #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:330px}
-      .status{grid-column:1/-1;position:static;margin:0;padding:2px 0}
-      #games{grid-column:1;grid-row:3;overflow:auto;min-height:0}
-      #progress,#errors,#game{grid-column:2;grid-row:3;overflow:auto;min-height:0}
-      #game:not([hidden]){display:flex;gap:14px;overflow:hidden}
-      #gleft{flex:none;width:min(calc(100vh - 150px),calc(100vw - 800px))}
-      #back{display:none}
-      #gside{flex:1;min-width:380px;overflow:hidden;display:flex;flex-direction:column}
+      .status{position:static;margin:0;padding:2px 0}
+      #games,#progress,#errors{flex:1;overflow:auto;min-height:0}
+      #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px}
+      #game:not([hidden]){flex:1;min-height:0;display:flex;gap:14px;overflow:hidden}
+      #gleft{flex:none;width:min(calc(100vh - 150px),calc(100vw - 520px))}
+      #gside{flex:1;min-width:420px;overflow:hidden;display:flex;flex-direction:column}
       #comment{flex:1 1 auto;min-height:0;overflow:auto;margin-bottom:6px}
       #gside .nav{order:-1;margin:0 0 6px!important}
-      #moves{flex:0 0 auto;max-height:18vh;overflow:auto;margin-bottom:0;position:relative}
-      .cmp svg{max-width:min(220px,25vh)}
-      .g.sel{outline:3px solid #173b32}
+      #moves{flex:0 0 auto;max-height:16vh;overflow:auto;margin-bottom:0;position:relative}
+      .cmp{grid-template-columns:repeat(2,min(170px,17vh));gap:20px}
     }
   </style>
 </head>
@@ -116,12 +114,9 @@ const FLAGS={dame:'Dame perdue',mat:'Mat laissé',gourmande:'Dame gourmande',zei
 const ONCE=['grandroque','a5','d3','clouage','e4'];
 const S={user:localStorage.user||'spascal',stored:{},archives:[],loaded:0,games:[],g:null,ply:0,busy:false,stop:false};
 const status=t=>$('status').textContent=t;
-// laptop: the list stays on the left and the open game sits beside it; phone: one section at a time
-const WIDE=matchMedia('(min-width:1100px)');
-function layout(){const t=document.querySelector('.tabs .on').dataset.tab,w=WIDE.matches;
-  $('games').hidden=!(w||t==='games'&&!S.inGame);$('progress').hidden=!(t==='progress'&&(w||!S.inGame));$('errors').hidden=!(t==='errors'&&(w||!S.inGame));
-  $('game').hidden=!(S.g&&(w?t==='games':S.inGame));document.querySelectorAll('.g').forEach(el=>el.classList.toggle('sel',S.games[el.dataset.k]===S.g))}
-WIDE.onchange=layout;
+// one section at a time: a tab, or the open game
+function layout(){const t=document.querySelector('.tabs .on').dataset.tab;
+  $('games').hidden=!(t==='games'&&!S.inGame);$('progress').hidden=!(t==='progress'&&!S.inGame);$('errors').hidden=!(t==='errors'&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
 $('user').value=S.user;
 // chess.com public API, no key needed
 async function getJson(u){const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw new Error(r.status===404?'pseudo inconnu':'chess.com '+r.status);return r.json()}
@@ -131,7 +126,7 @@ async function loadUser(){S.user=$('user').value.trim().toLowerCase();localStora
   try{S.archives=(await getJson(`https://api.chess.com/pub/player/${S.user}/games/archives`)).archives;await loadMonth();if(S.games.length<40)await loadMonth()}catch(e){status('Erreur : '+e.message)}}
 async function loadMonth(){if(S.loaded>=S.archives.length)return;const url=S.archives[S.archives.length-1-S.loaded++];
   const gs=(await getJson(url)).games.filter(g=>g.rules==='chess'&&g.pgn).map(prep);
-  S.games=[...S.games,...gs].sort((a,b)=>b.end-a.end);sessions();fillTc();render();if(WIDE.matches&&!S.g&&S.games[0])openGame(S.games[0]);status(`${S.games.length} parties chargées (${S.loaded} mois)`)}
+  S.games=[...S.games,...gs].sort((a,b)=>b.end-a.end);sessions();fillTc();render();status(`${S.games.length} parties chargées (${S.loaded} mois)`)}
 function prep(g){const me=g.white.username.toLowerCase()===S.user?'white':'black',op=me==='white'?'black':'white',r=g[me].result,[base,inc]=(g.time_control||'').split('+');
   const x={url:g.url,pgn:g.pgn,end:g.end_time,me,opp:g[op].username,oppR:g[op].rating,myR:g[me].rating,res:r==='win'?1:DRAWS.includes(r)?.5:0,how:HOW[r==='win'?g[op].result:r]||'',
     tc:base.includes('/')?'daily':`${base/60}+${inc||0}`,open:decodeURIComponent((g.eco||'').split('/openings/')[1]||'').replace(/-/g,' '),fen0:g.initial_setup||undefined};
@@ -268,7 +263,7 @@ const evTxt=(g,i)=>{const s=g.me==='white'?1:-1,m=g.an.mt[i],e=g.an.ev[i]*s;retu
 const day=t=>new Date(t*1000).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const perf=a=>a.length?Math.round(avg(a.map(g=>g.oppR))+400*(2*avg(a.map(g=>g.res))-1)):'–';
 function render(){const G=filtered();
-  $('list').innerHTML=G.map(g=>{const rv=review(g),k=S.games.indexOf(g);return `<div class="g${g===S.g?" sel":""}" data-k="${k}"><span class="dot ${g.me}"></span><span>${g.opp} (${g.oppR})</span><span class="res r${String(g.res).replace('.','')}">${g.res===1?'V':g.res===0?'D':'N'}</span>
+  $('list').innerHTML=G.map(g=>{const rv=review(g),k=S.games.indexOf(g);return `<div class="g" data-k="${k}"><span class="dot ${g.me}"></span><span>${g.opp} (${g.oppR})</span><span class="res r${String(g.res).replace('.','')}">${g.res===1?'V':g.res===0?'D':'N'}</span>
     <small>${day(g.end)} · ${g.tc} · ${g.how}${rv?` · <b>${Math.round(rv.acc)} %</b> · <span class="c3">${rv.n[2]}??</span> <span class="c2">${rv.n[1]}?</span>`:''}${g.tilt?' · <b style="color:#c43d35">tilt</b>':''}<br>${g.open.slice(0,60)}</small></div>`}).join('')||'<div class="card">Aucune partie.</div>';
   $('more').hidden=S.loaded>=S.archives.length;
   if(!$('progress').hidden)progress();if(!$('errors').hidden)errors()}
@@ -299,7 +294,7 @@ function errors(){const G=filtered().filter(g=>review(g)),cnt={},op={},kinds={};
     :'<div class="card">Aucune partie analysée. Appuie sur « Analyser 10 ».</div>'}
 // ---------- game view ----------
 function openGame(g,ply){S.g=parse(g);S.x=null;S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
-  S.inGame=true;if(WIDE.matches)document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.tab==='games'));layout();$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
+  S.inGame=true;layout();$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
 function arrow(u,col,flip){const c=s=>{const f=s.charCodeAt(0)-97,r=s.charCodeAt(1)-49;return[(flip?7-f:f)+.5,(flip?r:7-r)+.5]},a=c(u.slice(0,2)),b=c(u.slice(2,4)),dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);
   return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]-dx/L*.38}" y2="${b[1]-dy/L*.38}" stroke="${col}" stroke-width=".17" stroke-opacity=".85" marker-end="url(#h${col.slice(1)})"/>`}
 // last = uci of the move to highlight in yellow; arrows = [[uci, colour]]
