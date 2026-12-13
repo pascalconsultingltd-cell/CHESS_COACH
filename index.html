@@ -25,7 +25,8 @@
     button{background:#173b32;color:#fff;font-weight:700;cursor:pointer}
     button.light{background:#fff;color:#173b32}
     button:disabled{opacity:.5}
-    .status{font-size:13px;color:#61736b;min-height:18px;margin-bottom:6px}
+    .status{font-size:13px;color:#61736b;min-height:18px;margin-bottom:6px;position:sticky;top:0;z-index:2;background:#f3f5ef;padding:4px 0}
+    .why{background:#eef4ff;border-left:4px solid #3b6fd4;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px;line-height:1.45}
     .tabs{display:flex;gap:6px;margin-bottom:10px}
     .tabs button{flex:1;background:#fff;color:#173b32}
     .tabs button.on{background:#173b32;color:#fff}
@@ -113,20 +114,21 @@ function parse(g){if(g.mv)return g;const c=new Chess(g.fen0),mv=[],fens=[c.fen()
   Object.assign(g,{mv,fens,clk});return g}
 // ---------- engine ----------
 let SF,onLine=()=>{};
-function sf(fen,depth){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
-  return new Promise(res=>{let o={cp:0,mate:null};onLine=l=>{
-    if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/);o=m[1]==='cp'?{cp:+m[2],mate:null}:{cp:0,mate:+m[2]}}
+function sf(fen,depth){if(!SF){SF=new Worker('lib/stockfish-19-lite-single.js');SF.onmessage=e=>onLine(String(e.data));SF.onerror=e=>status('Moteur en panne : '+(e.message||'WASM non chargé'));SF.postMessage('uci');SF.postMessage('setoption name Hash value 32')}
+  return new Promise(res=>{let o={cp:0,mate:null,pv:[]};onLine=l=>{
+    if(l.startsWith('info')&&l.includes(' score ')&&!l.includes('bound')){const m=l.match(/score (cp|mate) (-?\d+)/);o={cp:m[1]==='cp'?+m[2]:0,mate:m[1]==='mate'?+m[2]:null,pv:(l.split(' pv ')[1]||'').split(' ').slice(0,10)}}
     else if(l.startsWith('bestmove'))res({...o,best:l.split(' ')[1]})};
-    SF.postMessage('position fen '+fen);SF.postMessage('go depth '+depth+' movetime 2000')})}
+    SF.postMessage('position fen '+fen);SF.postMessage('go depth '+depth+' movetime '+({12:500,16:1000,20:3000}[depth]||1000))})}
 const wp=cp=>50+50*(2/(1+Math.exp(-0.00368208*cp))-1);
-async function analyse(g,depth){parse(g);const c=new Chess(),ev=[],mt=[],b=[],n=g.fens.length;
+async function analyse(g,depth){parse(g);const c=new Chess(),ev=[],mt=[],b=[],pv=[],n=g.fens.length;
+  if(S.g===g)$('analyse').textContent='Moteur…';
   for(let i=0;i<n;i++){if(S.stop)return false;c.load(g.fens[i]);const s=c.turn()==='w'?1:-1;
-    if(c.in_checkmate()){ev.push(-s*1e4);mt.push(0);b.push('');continue}
-    if(c.in_stalemate()||c.insufficient_material()){ev.push(0);mt.push(null);b.push('');continue}
+    if(c.in_checkmate()){ev.push(-s*1e4);mt.push(0);b.push('');pv.push([]);continue}
+    if(c.in_stalemate()||c.insufficient_material()){ev.push(0);mt.push(null);b.push('');pv.push([]);continue}
     const r=await sf(g.fens[i],depth);
     if(r.mate!==null){const m=s*r.mate;mt.push(m);ev.push(Math.sign(m)*(1e4-Math.abs(m)*10))}else{mt.push(null);ev.push(s*r.cp)}
-    b.push(r.best==='(none)'?'':r.best);status(`Analyse ${g.opp} : ${i+1}/${n}`)}
-  g.an={d:depth,ev,mt,b};delete g.rv;localStorage['an:'+g.url]=JSON.stringify(g.an);return true}
+    b.push(r.best==='(none)'?'':r.best);pv.push(r.pv);status(`Analyse ${g.opp} : ${i+1}/${n}`);if(S.g===g)$('analyse').textContent=`${Math.round((i+1)/n*100)} %`}
+  g.an={d:depth,ev,mt,b,pv};delete g.rv;localStorage['an:'+g.url]=JSON.stringify(g.an);return true}
 // ---------- review: loss per move (lichess win%), then personal patterns ----------
 function review(g){if(g.rv||!g.an)return g.rv;parse(g);const {ev,b}=g.an,R=[],me=g.me[0];
   g.mv.forEach((m,i)=>{const w=m.color==='w',bef=w?wp(ev[i]):100-wp(ev[i]),aft=w?wp(ev[i+1]):100-wp(ev[i+1]),loss=Math.max(0,bef-aft);
@@ -164,6 +166,51 @@ function desc(m){if(m.flags.includes('k'))return'petit roque';if(m.flags.include
   if(m.promotion)s+=` (promotion en ${NAMES[m.promotion]})`;return s+(m.san.includes('#')?', mat':m.san.includes('+')?', échec':'')}
 function afterMove(fen,uci){const c=new Chess(fen);c.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4]||'q'});return c.fen()}
 function say(fen,uci){if(!uci)return'';const m=new Chess(fen).move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4]||'q'});return m?desc(m):uci}
+// ---------- plain-language story of an engine line: who takes what, checks, forks, pins, threats ----------
+const VAL={p:1,n:3,b:3,r:5,q:9,k:100},FEM={q:1,r:1},DIRS={b:[[1,1],[1,-1],[-1,1],[-1,-1]],r:[[1,0],[-1,0],[0,1],[0,-1]]};DIRS.q=[...DIRS.b,...DIRS.r];
+const LOSS={1:'un pion',2:'deux pions',3:'une pièce',4:'une pièce et un pion',5:'une tour',6:'une tour et un pion',7:'une tour et deux pions',8:'une tour et une pièce',9:"l'équivalent d'une dame"};
+const sqn=(f,r)=>String.fromCharCode(97+f)+(r+1),kind=(b,s)=>at(b,s).toLowerCase(),isW=p=>p===p.toUpperCase();
+const poss=(p,mine)=>(mine?(FEM[p]?'ta':'ton'):(FEM[p]?'sa':'son'))+' '+NAMES[p];
+const bilan=d=>d<0?`Bilan : tu perds ${LOSS[-d]||-d+' points de matériel'}.`:d>0?`Bilan : tu gagnes ${LOSS[d]||d+' points de matériel'}.`:'';
+function material(fen,W){let s=0;for(const c of fen.split(' ')[0]){const v=VAL[c.toLowerCase()];if(v&&v<100)s+=isW(c)===W?v:-v}return s}
+function attacksFrom(b,sq){const f=sq.charCodeAt(0)-97,r=sq.charCodeAt(1)-49,p=at(b,sq),t=p.toLowerCase(),out=[],ok=(x,y)=>x>=0&&x<8&&y>=0&&y<8;
+  const steps=t==='n'?[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]]:t==='k'?[...DIRS.q]:t==='p'?[[1,isW(p)?1:-1],[-1,isW(p)?1:-1]]:null;
+  if(steps)steps.forEach(([x,y])=>ok(f+x,r+y)&&out.push(sqn(f+x,r+y)));
+  else DIRS[t].forEach(([x,y])=>{for(let k=1;ok(f+x*k,r+y*k);k++){out.push(sqn(f+x*k,r+y*k));if(b[r+y*k][f+x*k])break}});
+  return out}
+function pinBy(b,sq){const f=sq.charCodeAt(0)-97,r=sq.charCodeAt(1)-49,p=at(b,sq),t=p.toLowerCase();if(!DIRS[t])return null;
+  for(const[x,y]of DIRS[t]){let first=null;for(let k=1;f+x*k>=0&&f+x*k<8&&r+y*k>=0&&r+y*k<8;k++){const q=b[r+y*k][f+x*k];if(!q)continue;
+    if(isW(q)===isW(p)||!first&&q.toLowerCase()==='k')break;
+    if(!first){first=sqn(f+x*k,r+y*k);continue}
+    if(VAL[q.toLowerCase()]>VAL[kind(b,first)])return{x:first,y:sqn(f+x*k,r+y*k)};break}}
+  return null}
+function narrate(fen,pv,W,m0){const c=new Chess(fen),out=[],mat=[];let prev=null,k=0;
+  for(const u of pv||[]){if(k>=8||k>=6&&!(prev&&prev.captured))break;
+    const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;k++;
+    const mine=(m.color==='w')===W,B=fenBoard(c.fen()),S=mine?'tu ':'il ',vw=m.color!=='w',me=kind(B,m.to);
+    let s=/[kq]/.test(m.flags)?S+(mine?'roques':'roque'):m.captured?S+(prev&&prev.captured&&prev.to===m.to?(mine?'reprends ':'reprend '):(mine?'prends ':'prend '))+poss(m.captured,!mine)+' en '+m.to+' avec '+poss(m.piece,mine):S+(mine?'joues ':'joue ')+poss(m.piece,mine)+' en '+m.to;
+    if(m.promotion)s+=' qui devient '+NAMES[m.promotion];
+    if(m.san.includes('#')){out.push([s+' : échec et mat','']);mat.push(0);prev=m;break}
+    if(prev&&m.to===prev.to)out[out.length-1][1]=''; // the piece is taken at once: its threats never happen
+    const tg=attacksFrom(B,m.to).filter(q=>{const p=at(B,q);if(!p||isW(p)!==vw)return false;const v=VAL[p.toLowerCase()];return v>=3&&v<100&&(v>VAL[me]||!attacked(B,q,vw))});
+    const names=tg.map(q=>poss(kind(B,q),!mine)+' en '+q),pin=pinBy(B,m.to),A=mine?'tu attaques':'il attaque';let t='';
+    if(m.san.includes('+'))s+=', avec échec';
+    if(m.san.includes('+')&&names.length)t=`, et ${A} en même temps ${names.join(' et ')} (fourchette)`;
+    else if(names.length>1)t=`, et ${A} à la fois ${names.join(' et ')} (fourchette)`;
+    else if(pin&&VAL[kind(B,pin.x)]>=3&&VAL[kind(B,pin.y)]>=5)t=`, et ${mine?'tu cloues':'il cloue'} ${poss(kind(B,pin.x),!mine)} en ${pin.x} contre ${poss(kind(B,pin.y),!mine)}`;
+    else if(names.length)t=`, et ${mine?'tu menaces':'il menace'} ${names[0]}`;
+    out.push([s,t]);mat.push(material(c.fen(),W)-m0);prev=m}
+  // stop where the material is settled (last capture); quiet lines or even trades keep 3 moves
+  const base=material(fen,W)-m0,mate=c.in_checkmate(),last=mat.reduce((a,v,j)=>v!==(j?mat[j-1]:base)?j:a,-1);
+  const cut=mate?out.length:last<0||mat[last]===base?Math.min(3,out.length):last+1;
+  return{txt:out.slice(0,cut).map(([s,t])=>s+t),d:cut?mat[cut-1]:base,mate}}
+// why my move i was bad: what the opponent does next (refutation), or what I missed (best line)
+function explain(g,i){const pv=g.an.pv;if(!pv)return"<i>Réanalyse cette partie pour avoir l'explication en clair.</i>";
+  const W=g.me==='white',m0=material(g.fens[i],W),ref=narrate(g.fens[i+1],pv[i+1],W,m0),best=narrate(g.fens[i],pv[i],W,m0),line=a=>a.txt.join(', puis ')+'. '+(a.mate?'':bilan(a.d));
+  const fix=best.txt.length?`<br><b>Il fallait :</b> ${best.mate||best.d>0?line(best):best.txt.slice(0,3).join(', puis ')+'.'}`:'';
+  if(ref.mate||ref.d<0)return `<b>Pourquoi c'est une erreur :</b> après ${desc(g.mv[i])}, ${line(ref)}${fix}`;
+  if(best.mate||best.d>ref.d)return `<b>Tu as raté mieux :</b> ${line(best)}${ref.d>0?` Avec ton coup, tu gagnes seulement ${LOSS[ref.d]||ref.d+' points'}.`:''}`;
+  return `<b>Pourquoi c'est moins bon :</b> pas de perte de matériel tout de suite, mais ta position se dégrade (${evTxt(g,i)} → ${evTxt(g,i+1)}). Suite probable : ${line(ref)}${fix}`}
 const evTxt=(g,i)=>{const m=g.an.mt[i],e=g.an.ev[i];return m!==null&&m!==undefined?(m===0?'mat':'M'+(m>0?'':'-')+Math.abs(m)):(e>0?'+':'')+(e/100).toFixed(1)};
 // ---------- list ----------
 const day=t=>new Date(t*1000).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
@@ -210,6 +257,9 @@ function show(){const g=S.g,p=S.ply,flip=g.me==='black',B=fenBoard(g.fens[p]),la
   if(g.an)c=`<span class="ev">${evTxt(g,p)}</span>`+c;
   if(r&&r.cls)c+=`<br><span class="c${r.cls}">${['','Imprécision','Erreur','Gaffe'][r.cls]}</span> : −${Math.round(r.loss)} % de chances de gagner.${r.best?` Mieux : <b>${say(g.fens[p-1],r.best)}</b> (flèche orange).`:''}`;
   else if(r)c+=`<br><small>Bon coup${!r.best?' : le meilleur':''}.</small>`;
+  if(r&&r.cls&&last.color===g.me[0])c+=`<div class="why">${explain(g,p-1)}</div>`;
+  if(r&&r.cls>=2&&last.color!==g.me[0]&&g.an.pv&&p<g.mv.length+1){const W=g.me==='white',a=narrate(g.fens[p],g.an.pv[p],W,material(g.fens[p],W));
+    if(a.mate||a.d>0)c+=`<div class="why"><b>L'adversaire s'est trompé, tu pouvais en profiter :</b> ${a.txt.join(', puis ')}. ${a.mate?'':bilan(a.d)}</div>`}
   if(r)c+=r.flags.map(f=>`<div class="flag"><b>${FLAGS[f.k]}</b> : ${f.t}</div>`).join('');
   if(!g.an)c+='<br><small>Appuie sur « Analyser » pour voir les erreurs.</small>';
   $('comment').innerHTML=c;
@@ -218,7 +268,7 @@ function show(){const g=S.g,p=S.ply,flip=g.me==='black',B=fenBoard(g.fens[p]),la
 // ---------- actions ----------
 async function run(list){if(S.busy){S.stop=true;return}S.busy=true;S.stop=false;$('batch').textContent='Stop';$('analyse').disabled=true;const d=+$('depth').value;let k=0;
   for(const g of list){if(!await analyse(g,d))break;k++;if(S.g===g)show()}
-  S.busy=false;$('batch').textContent='Analyser 10';$('analyse').disabled=false;status(S.stop?`Arrêté (${k} analysées).`:`${k} partie(s) analysée(s).`);render();if(S.g&&!$('game').hidden)show()}
+  S.busy=false;$('batch').textContent='Analyser 10';$('analyse').disabled=false;if(S.g)$('analyse').textContent=S.g.an?'Réanalyser':'Analyser';status(S.stop?`Arrêté (${k} analysées).`:`${k} partie(s) analysée(s).`);render();if(S.g&&!$('game').hidden)show()}
 $('load').onclick=loadUser;$('user').onkeydown=e=>e.key==='Enter'&&loadUser();
 $('more').onclick=()=>loadMonth().catch(e=>status('Erreur : '+e.message));
 $('tc').onchange=()=>{localStorage.tc=$('tc').value;render()};
