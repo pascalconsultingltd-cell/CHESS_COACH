@@ -344,9 +344,11 @@ function pool(){const E=[],M=[];filtered().filter(g=>review(g)&&g.an.pv).forEach
     if(g.mv[i].color===g.me[0]&&r.cls>=2&&r.best){const w=wp(g.an.ev[i]*s);if(w>=10&&w<=90)E.push({kind:'err',id:g.url+'#'+i,g,i,fen:g.fens[i],best:r.best,ev:g.an.ev[i]*(mw?1:-1),loss:r.loss})}
     if(mf(i,mw)&&!mf(i-2,mw))M.push({kind:'mate',id:g.url+'#m'+i,g,i,fen:g.fens[i],n:Math.abs(mt[i]),pv:g.an.pv[i]})})});
   return{E,M}}
-// pieces that can be taken for free: attacked and not defended, or a piece attacked by a pawn
-function hanging(fen){const B=fenBoard(fen),out=[];for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=B[r][f];if(!p||/k/i.test(p))continue;const s=sqn(f,r),w=isW(p),g=(x,y)=>x>=0&&x<8&&y>=0&&y<8?B[y][x]:null;
-  const pawn=[-1,1].some(x=>g(f+x,r+(w?1:-1))===(w?'p':'P'));if(attacked(B,s,!w)&&(!attacked(B,s,w)||pawn&&VAL[p.toLowerCase()]>=3))out.push(s)}return out}
+// pieces that can be won: best exchange sequence on the square (least valuable attacker first, legal moves) gains material
+function see(ch,sq){const c=ch.moves({verbose:true}).filter(m=>m.to===sq&&m.captured).sort((x,y)=>VAL[x.piece]-VAL[y.piece])[0];if(!c)return 0;
+  ch.move(c);const v=VAL[c.captured]-see(ch,sq);ch.undo();return Math.max(0,v)}
+function hanging(fen){const B=fenBoard(fen),out=[],P=fen.split(' ');for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=B[r][f];if(!p||/k/i.test(p))continue;
+  const ch=new Chess();if(ch.load([P[0],isW(p)?'b':'w',P[2],'-',0,1].join(' '))&&see(ch,sqn(f,r))>0)out.push(sqn(f,r))}return out}
 const ENDS={dame:['Dame contre roi','8/8/8/4k3/8/8/8/3QK3 w - - 0 1',15,'Fais mat en 15 coups au plus. Pousse son roi vers un bord avec ta dame (un saut de cavalier derrière lui), puis amène ton roi. Attention au pat.'],
   tour:['Tour contre roi','8/8/8/4k3/8/8/8/R3K3 w - - 0 1',25,'Fais mat en 25 coups au plus. Ta tour coupe son roi, ton roi vient en face du sien (opposition), puis échec de la tour : il recule d\'une rangée.'],
   pion:['Roi et pion','4k3/8/4K3/4P3/8/8/8/8 w - - 0 1',20,'Fais une dame. Ton roi devant ton pion, garde l\'opposition. Attention au pat.']};
