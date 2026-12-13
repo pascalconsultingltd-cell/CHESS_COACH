@@ -45,6 +45,9 @@
     .pc.w{fill:#fff;stroke:#222;stroke-width:.04px;paint-order:stroke}
     .pc.b{fill:#111}
     .co{font-size:.17px;font-weight:700}
+    .cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+    .cmp svg{width:100%;display:block;border-radius:4px;margin:3px 0}
+    .cmp small{font-size:12px;line-height:1.35;display:block}
     #graph svg{width:100%;height:56px;display:block;background:#fff;border-radius:10px;margin-top:6px;cursor:pointer}
     .nav button{flex:1}
     #moves{font-size:14px;line-height:1.9}
@@ -258,15 +261,26 @@ function openGame(g,ply){S.g=parse(g);S.ply=ply??0;$('gtitle').textContent=`${g.
   ['games','progress','errors'].forEach(t=>$(t).hidden=true);$('game').hidden=false;$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
 function arrow(u,col,flip){const c=s=>{const f=s.charCodeAt(0)-97,r=s.charCodeAt(1)-49;return[(flip?7-f:f)+.5,(flip?r:7-r)+.5]},a=c(u.slice(0,2)),b=c(u.slice(2,4)),dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);
   return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]-dx/L*.38}" y2="${b[1]-dy/L*.38}" stroke="${col}" stroke-width=".17" stroke-opacity=".85" marker-end="url(#h${col.slice(1)})"/>`}
-function show(){const g=S.g,p=S.ply,flip=g.me==='black',B=fenBoard(g.fens[p]),last=g.mv[p-1],rv=review(g),r=rv&&p?rv.R[p-1]:null;let s='';
+// last = uci of the move to highlight in yellow; arrows = [[uci, colour]]
+function boardSvg(fen,flip,last,arrows){const B=fenBoard(fen);let s='';
   for(let y=0;y<8;y++)for(let x=0;x<8;x++){const f=flip?7-x:x,rk=flip?y:7-y,sq=String.fromCharCode(97+f)+(rk+1),dark=(f+rk)%2===0,pc=B[rk][f];
     s+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${dark?'#769656':'#eeeed2'}"/>`;
-    if(last&&(sq===last.from||sq===last.to))s+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#ffff33" opacity=".5"/>`;
+    if(last&&(sq===last.slice(0,2)||sq===last.slice(2,4)))s+=`<rect x="${x}" y="${y}" width="1" height="1" fill="#ffff33" opacity=".5"/>`;
     if(x===0)s+=`<text x=".04" y="${y+.2}" class="co" fill="${dark?'#eeeed2':'#769656'}">${rk+1}</text>`;
     if(y===7)s+=`<text x="${x+.84}" y="7.95" class="co" fill="${dark?'#eeeed2':'#769656'}">${'abcdefgh'[f]}</text>`;
     if(pc)s+=`<text x="${x+.5}" y="${y+.54}" class="pc ${pc===pc.toUpperCase()?'w':'b'}">${GLYPH[pc.toLowerCase()]}&#xFE0E;</text>`}
-  if(r&&r.cls)s+=arrow(last.from+last.to,'#e0281e',flip);if(r&&r.cls&&r.best)s+=arrow(r.best,'#ffaa00',flip);
-  $('board').innerHTML=`<svg viewBox="0 0 8 8"><defs>${['e0281e','ffaa00'].map(c=>`<marker id="h${c}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#${c}"/></marker>`).join('')}</defs>${s}</svg>`;
+  return `<svg viewBox="0 0 8 8"><defs>${['e0281e','ffaa00'].map(c=>`<marker id="h${c}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#${c}"/></marker>`).join('')}</defs>${s}${arrows.map(([u,c])=>arrow(u,c,flip)).join('')}</svg>`}
+// my move and its punishment vs the best move and its follow-up, stepped together
+function compare(g,i){const W=g.me==='white',pv=g.an.pv,m0=material(g.fens[i],W),m=g.mv[i],mine=m.from+m.to+(m.promotion||'');
+  const ref=narrate(g.fens[i+1],pv[i+1],W,m0),best=narrate(g.fens[i],pv[i],W,m0);
+  const A={u:[mine,...pv[i+1].slice(0,ref.txt.length)],t:['tu joues '+desc(m),...ref.txt],r:ref},Bx={u:pv[i].slice(0,best.txt.length),t:best.txt,r:best};
+  const n=Math.max(A.u.length,Bx.u.length),k=Math.min(Math.max(S.step,1),n);S.step=k;
+  const side=(L,col,title)=>{const j=Math.min(k,L.u.length),c=new Chess(g.fens[i]);L.u.slice(0,j).forEach(u=>c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]}));
+    return `<div><b style="color:${col}">${title}</b>${boardSvg(c.fen(),g.me==='black',L.u[j-1],j?[[L.u[j-1],col]]:[])}<small>${L.t[j-1]||''}${j===L.u.length?'. '+(L.r.mate?'Mat.':bilan(L.r.d)||'Matériel égal.'):''}</small></div>`};
+  return `<div class="cmp">${side(A,'#e0281e','Ton coup')}${side(Bx,'#ffaa00','Le meilleur')}</div><div class="row nav" style="margin:6px 0 0"><button class="light" data-step="-1">◀</button><span style="flex:1;text-align:center">coup ${k} / ${n}</span><button class="light" data-step="1">▶</button></div>`}
+function show(){const g=S.g,p=S.ply,flip=g.me==='black',last=g.mv[p-1],rv=review(g),r=rv&&p?rv.R[p-1]:null;
+  if(S.stepPly!==p){S.stepPly=p;S.step=1}
+  $('board').innerHTML=boardSvg(g.fens[p],flip,last&&last.from+last.to,r&&r.cls?[[last.from+last.to,'#e0281e'],...(r.best?[[r.best,'#ffaa00']]:[])]:[]);
   const n=g.mv.length,me=g.me==='white',O=g.op||(g.op=openings(g));
   $('open').innerHTML=`<span class="om">Toi : ${O.mine}</span><span class="oh">Lui : ${O.his}</span>${g.open?`<small>chess.com : ${g.open}</small>`:''}`;
   $('graph').innerHTML=g.an?`<svg viewBox="0 0 ${n||1} 100" preserveAspectRatio="none"><rect x="0" y="0" width="${O.plies}" height="100" fill="#e7e2f7"/><polygon fill="#d7e4cf" points="0,100 ${g.an.ev.map((e,i)=>`${i},${100-(me?wp(e):100-wp(e))}`).join(' ')} ${n},100"/><line x1="0" x2="${n}" y1="50" y2="50" stroke="#aaa" stroke-width=".5" vector-effect="non-scaling-stroke"/>
@@ -275,7 +289,7 @@ function show(){const g=S.g,p=S.ply,flip=g.me==='black',B=fenBoard(g.fens[p]),la
   if(g.an)c=`<span class="ev">${evTxt(g,p)}</span>`+c;
   if(r&&r.cls)c+=`<br><span class="c${r.cls}">${['','Imprécision','Erreur','Gaffe'][r.cls]}</span> : −${Math.round(r.loss)} % de chances de gagner.${r.best?` Mieux : <b>${say(g.fens[p-1],r.best)}</b> (flèche orange).`:''}`;
   else if(r)c+=`<br><small>Bon coup${!r.best?' : le meilleur':''}.</small>`;
-  if(r&&r.cls&&last.color===g.me[0])c+=`<div class="why">${explain(g,p-1)}</div>`;
+  if(r&&r.cls&&last.color===g.me[0])c+=`<div class="why">${explain(g,p-1)}</div>`+(g.an.pv&&r.best?compare(g,p-1):'');
   if(r&&r.cls>=2&&last.color!==g.me[0]&&g.an.pv&&p<g.mv.length+1){const W=g.me==='white',a=narrate(g.fens[p],g.an.pv[p],W,material(g.fens[p],W));
     if(a.mate||a.d>0)c+=`<div class="why"><b>L'adversaire s'est trompé, tu pouvais en profiter :</b> ${a.txt.join(', puis ')}. ${a.mate?'':bilan(a.d)}</div>`}
   if(r)c+=r.flags.map(f=>`<div class="flag"><b>${FLAGS[f.k]}</b> : ${f.t}</div>`).join('');
@@ -295,7 +309,8 @@ $('analyse').onclick=()=>{delete S.g.an;delete S.g.rv;run([S.g])};
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
   ['games','progress','errors','game'].forEach(t=>$(t).hidden=t!==b.dataset.tab);render()});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(t)openGame(S.games[t.dataset.k],t.dataset.p?+t.dataset.p:0);
-  const m=e.target.closest('#moves [data-p]');if(m){S.ply=+m.dataset.p;show()}});
+  const m=e.target.closest('#moves [data-p]');if(m){S.ply=+m.dataset.p;show()}
+  const st=e.target.closest('[data-step]');if(st){S.step+=+st.dataset.step;show()}});
 $('back').onclick=()=>document.querySelector('.tabs button.on').click();
 const go=w=>{if(!S.g)return;const n=S.g.mv.length;S.ply=Math.max(0,Math.min(n,{first:0,prev:S.ply-1,next:S.ply+1,last:n}[w]));show()};
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
