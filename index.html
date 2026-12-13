@@ -195,7 +195,7 @@ function pinBy(b,sq){const f=sq.charCodeAt(0)-97,r=sq.charCodeAt(1)-49,p=at(b,sq
     if(VAL[q.toLowerCase()]>VAL[kind(b,first)])return{x:first,y:sqn(f+x*k,r+y*k)};break}}
   return null}
 function narrate(fen,pv,W,m0){const c=new Chess(fen),out=[],mat=[];let prev=null,k=0;
-  for(const u of pv||[]){if(k>=8||k>=6&&!(prev&&prev.captured))break;
+  for(const u of pv||[]){if(k>=6)break; // the end of an engine line is unreliable
     const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;k++;
     const mine=(m.color==='w')===W,B=fenBoard(c.fen()),S=mine?'tu ':'il ',vw=m.color!=='w',me=kind(B,m.to);
     let s=/[kq]/.test(m.flags)?S+(mine?'roques':'roque'):m.captured?S+(prev&&prev.captured&&prev.to===m.to?(mine?'reprends ':'reprend '):(mine?'prends ':'prend '))+poss(m.captured,!mine)+' en '+m.to+' avec '+poss(m.piece,mine):S+(mine?'joues ':'joue ')+poss(m.piece,mine)+' en '+m.to;
@@ -220,7 +220,8 @@ function explain(g,i){const pv=g.an.pv;if(!pv)return"<i>Réanalyse cette partie 
   const fix=best.txt.length?`<br><b>Il fallait :</b> ${best.mate||best.d>0?line(best):best.txt.slice(0,3).join(', puis ')+'.'}`:'';
   if(ref.mate||ref.d<0)return `<b>Pourquoi c'est une erreur :</b> après ${desc(g.mv[i])}, ${line(ref)}${fix}`;
   if(best.mate||best.d>ref.d)return `<b>Tu as raté mieux :</b> ${line(best)}${ref.d>0?` Avec ton coup, tu gagnes seulement ${LOSS[ref.d]||ref.d+' points'}.`:''}`;
-  return `<b>Pourquoi c'est moins bon :</b> pas de perte de matériel tout de suite, mais ta position se dégrade (${evTxt(g,i)} → ${evTxt(g,i+1)}). Suite probable : ${line(ref)}${fix}`}
+  const me=j=>{const s=W?1:-1,m=g.an.mt[j],e=g.an.ev[j]*s;return m!=null?(m===0?'mat':'mat en '+Math.abs(m)+(m*s>0?' pour toi':' contre toi')):(e>0?'+':'')+(e/100).toFixed(1)};
+  return `<b>Pourquoi c'est moins bon :</b> pas de perte de matériel, mais ta position est un peu moins bonne (de ${me(i)} à ${me(i+1)} pour toi). Suite probable : ${ref.txt.join(', puis ')}.${fix}`}
 // chess.com names the whole line ("Queens Pawn Opening Horwitz Defense 2.Bf4"); its move suffix says where the opening ends
 function openings(g){parse(g);const t=g.open.replace(/O O O/g,'OOO').replace(/O O/g,'OO').replace(/\.\.\.(?=\d)/g,' ').split(' ').filter(Boolean),k=t.findIndex(x=>/^\d+\./.test(x)),name=(k<0?t:t.slice(0,k)).join(' ');
   let ply=6;if(k>=0)for(const x of t.slice(k)){const m=x.match(/^(\d+)(\.+)/);ply=m?(m[1]-1)*2+(m[2].length>1?2:1):ply+1}
