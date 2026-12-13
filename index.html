@@ -347,7 +347,7 @@ function pool(){const E=[],M=[];filtered().filter(g=>review(g)&&g.an.pv).forEach
 // pieces that can be won: best exchange sequence on the square (least valuable attacker first, legal moves) gains material
 function see(ch,sq){const c=ch.moves({verbose:true}).filter(m=>m.to===sq&&m.captured).sort((x,y)=>VAL[x.piece]-VAL[y.piece])[0];if(!c)return 0;
   ch.move(c);const v=VAL[c.captured]-see(ch,sq);ch.undo();return Math.max(0,v)}
-function hanging(fen){const B=fenBoard(fen),out=[],P=fen.split(' ');for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=B[r][f];if(!p||/k/i.test(p))continue;
+function hanging(fen){const B=fenBoard(fen),out=[],P=fen.split(' ');for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=B[r][f];if(!p||/k/i.test(p)||!attacked(B,sqn(f,r),!isW(p)))continue;
   const ch=new Chess();if(ch.load([P[0],isW(p)?'b':'w',P[2],'-',0,1].join(' '))&&see(ch,sqn(f,r))>0)out.push(sqn(f,r))}return out}
 const ENDS={dame:['Dame contre roi','8/8/8/4k3/8/8/8/3QK3 w - - 0 1',15,'Fais mat en 15 coups au plus. Pousse son roi vers un bord avec ta dame (un saut de cavalier derrière lui), puis amène ton roi. Attention au pat.'],
   tour:['Tour contre roi','8/8/8/4k3/8/8/8/R3K3 w - - 0 1',25,'Fais mat en 25 coups au plus. Ta tour coupe son roi, ton roi vient en face du sien (opposition), puis échec de la tour : il recule d\'une rangée.'],
@@ -393,7 +393,8 @@ function trGo(k){const{E,M}=pool();
   if(k==='err'){const d=E.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>b.loss-a.loss);return d.length?trStart(d[0]):alert('Plus d\'erreurs à revoir aujourd\'hui.')}
   if(k==='mate'){const d=M.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>a.n-b.n);return d.length?trStart(d[Math.floor(Math.random()*Math.min(5,d.length))]):alert('Plus de mats à revoir aujourd\'hui.')}
   if(k==='hang'){const F=[];filtered().forEach(g=>{parse(g);g.fens.forEach((f,i)=>{if(i>=16&&i<=80&&(i%2===0)===(g.me==='white'))F.push(f)})});
-    const ok=F.filter(f=>hanging(f).length);if(F.length)trStart({kind:'hang',fen:ok.length&&Math.random()<.8?ok[Math.floor(Math.random()*ok.length)]:F[Math.floor(Math.random()*F.length)]})}}
+    // 80%: try up to 30 random positions for one with a piece to win
+    const rnd=()=>F[Math.floor(Math.random()*F.length)];let fen=rnd();if(Math.random()<.8)for(let k=0;k<30&&!hanging(fen).length;k++)fen=rnd();if(F.length)trStart({kind:'hang',fen})}}
 // mate patterns of my finished games, given and suffered
 function matePattern(g){parse(g);if(g.how!=='mat')return null;const F=g.fens[g.fens.length-1],B=fenBoard(F),c=new Chess(F),side=c.turn(),m=g.mv[g.mv.length-1];
   let k;for(let r=0;r<8;r++)for(let f=0;f<8;f++)if(B[r][f]===(side==='w'?'K':'k'))k=[f,r];
