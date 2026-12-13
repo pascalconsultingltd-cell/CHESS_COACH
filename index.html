@@ -27,7 +27,7 @@
     button:disabled{opacity:.5}
     .status{font-size:13px;color:#61736b;min-height:18px;margin-bottom:6px;position:sticky;top:0;z-index:2;background:#f3f5ef;padding:4px 0}
     .why{background:#eef4ff;border-left:4px solid #3b6fd4;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px;line-height:1.45}
-    .tabs{display:flex;gap:6px;margin-bottom:10px}
+    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
     .tabs button{flex:1;background:#fff;color:#173b32}
     .tabs button.on{background:#173b32;color:#fff}
     .card{background:#fff;border-radius:16px;padding:10px 12px;margin-bottom:8px}
@@ -63,15 +63,18 @@
     .flag{background:#fff3e6;border-left:4px solid #e46c00;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px}
     .ev{float:right;font-weight:800}
     a.j{color:#173b32;cursor:pointer;text-decoration:underline}
+    .trw{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}#tb{width:min(100%,460px);cursor:pointer}.trp{flex:1;min-width:240px}.row.wrap{flex-wrap:wrap}
+    .plans{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.plans svg{width:100%;display:block;border-radius:4px;margin-bottom:4px}
     details{margin:4px 0}summary{cursor:pointer}.op summary{display:flex;align-items:center;gap:12px;list-style:none}.op summary svg{width:110px;flex:none;border-radius:4px}h4{margin:10px 0 4px}
     /* laptop: one screen, only inner panels scroll; a game uses the full width */
     @media (min-width:1100px){
       body{height:100vh;overflow:hidden}
       main{width:100%;height:100vh;padding:8px 14px;display:flex;flex-direction:column}
       #top{display:flex;align-items:center;gap:10px}
-      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:560px}
+      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:auto;flex:none;display:flex}#top .tabs button{flex:none;padding:0 12px}#top h1{white-space:nowrap}#top #user{width:150px}
+      #tb{width:min(calc(100vh - 220px),560px)}.plans{grid-template-columns:repeat(4,1fr)}
       .status{position:static;margin:0;padding:2px 0}
-      #games,#progress,#errors,#openings,#tactics{flex:1;overflow:auto;min-height:0}
+      #games,#progress,#errors,#openings,#tactics,#train{flex:1;overflow:auto;min-height:0}
       #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px}
       #game:not([hidden]){flex:1;min-height:0;display:flex;gap:14px;overflow:hidden}
       #gleft{flex:none;width:min(calc(100vh - 150px),calc(100vw - 520px))}
@@ -89,7 +92,7 @@
   <h1>Coach échecs</h1>
   <div class="row"><input id="user" placeholder="pseudo chess.com" autocapitalize="off"><button id="load">Charger</button></div>
   <div class="row"><select id="tc"></select><select id="depth"><option value="12">Rapide</option><option value="16" selected>Normal</option><option value="20">Précis</option></select><button id="batch" class="light">Analyser 10</button></div>
-  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button><button data-tab="openings">Ouvertures</button><button data-tab="tactics">Tactiques</button></nav>
+  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button><button data-tab="openings">Ouvertures</button><button data-tab="tactics">Tactiques</button><button data-tab="train">Entraînement</button></nav>
   </header>
   <div id="status" class="status"></div>
   <section id="games"><div id="list"></div><button id="more" class="light" hidden>Mois précédent</button></section>
@@ -97,6 +100,7 @@
   <section id="errors" hidden></section>
   <section id="openings" hidden></section>
   <section id="tactics" hidden></section>
+  <section id="train" hidden><div id="trainer"></div><div id="trmenu"></div></section>
   <section id="game" hidden>
     <div id="gleft"><div class="row"><button id="back" class="light">← Parties</button><b id="gtitle"></b></div>
     <div id="board"></div></div>
@@ -119,7 +123,7 @@ const S={user:localStorage.user||'spascal',stored:{},archives:[],loaded:0,games:
 const status=t=>$('status').textContent=t;
 // one section at a time: a tab, or the open game
 function layout(){const t=document.querySelector('.tabs .on').dataset.tab;
-  $('games').hidden=!(t==='games'&&!S.inGame);for(const x of ['progress','errors','openings','tactics'])$(x).hidden=!(t===x&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
+  $('games').hidden=!(t==='games'&&!S.inGame);for(const x of ['progress','errors','openings','tactics','train'])$(x).hidden=!(t===x&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
 $('user').value=S.user;
 // chess.com public API, no key needed
 async function getJson(u){const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw new Error(r.status===404?'pseudo inconnu':'chess.com '+r.status);return r.json()}
@@ -269,7 +273,7 @@ function render(){const G=filtered();
   $('list').innerHTML=G.map(g=>{const rv=review(g),k=S.games.indexOf(g);return `<div class="g" data-k="${k}"><span class="dot ${g.me}"></span><span>${g.opp} (${g.oppR})</span><span class="res r${String(g.res).replace('.','')}">${g.res===1?'V':g.res===0?'D':'N'}</span>
     <small>${day(g.end)} · ${g.tc} · ${g.how}${rv?` · <b>${Math.round(rv.acc)} %</b> · <span class="c3">${rv.n[2]}??</span> <span class="c2">${rv.n[1]}?</span>`:''}${g.tilt?' · <b style="color:#c43d35">tilt</b>':''}<br>${g.open.slice(0,60)}</small></div>`}).join('')||'<div class="card">Aucune partie.</div>';
   $('more').hidden=S.loaded>=S.archives.length;
-  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors();if(!$('openings').hidden)openingsTab();if(!$('tactics').hidden)tacticsTab()}
+  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors();if(!$('openings').hidden)openingsTab();if(!$('tactics').hidden)tacticsTab();if(!$('train').hidden)trainTab()}
 function progress(){const G=filtered(),mon=t=>{const d=new Date(t*1000);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getTime()},wk={};
   G.forEach(g=>(wk[mon(g.end)]=wk[mon(g.end)]||[]).push(g));
   const row=(l,a)=>`<tr><td>${l}</td><td>${a.length}</td><td>${a.length?Math.round(avg(a.map(g=>g.res))*100)+' %':'–'}</td><td>${perf(a)}</td><td>${perf(a.filter(g=>g.me==='white'))}</td><td>${perf(a.filter(g=>g.me==='black'))}</td></tr>`;
@@ -329,6 +333,111 @@ function tacticsTab(){const G=filtered().filter(g=>tactics1(g)),all=[];G.forEach
     <p><b>Tu l'as ratée : ${pick(k,'raté').length}</b><br>${links(pick(k,'raté'))}</p><p><b>Il te l'a faite : ${pick(k,'subi').length}</b><br>${links(pick(k,'subi'))}</p>
     <a href="https://lichess.org/training/${lt}" target="_blank" rel="noopener">S'entraîner : problèmes « ${n} » sur lichess</a></div>`).join('')+
     `<small>${G.length} parties analysées. Pour « ratée », la flèche orange montre la tactique qu'il fallait jouer.</small>`:'<div class="card">Aucune partie analysée.</div>'}
+// ---------- training ----------
+// spaced repetition: box b comes back after BOX[b] days; a miss sends it back to box 0
+const SR=JSON.parse(localStorage.sr||'{}'),DAY=864e5,BOX=[0,1,3,7,21,60];
+const srDue=id=>!SR[id]||SR[id].d<=Date.now();
+function srSet(id,ok){const b=ok?Math.min((SR[id]?SR[id].b:0)+1,5):0;SR[id]={b,d:Date.now()+BOX[b]*DAY};localStorage.sr=JSON.stringify(SR)}
+// exercises from my games: my real mistakes (game still open) and mates in 1-3 for either side (first move of each mating run)
+function pool(){const E=[],M=[];filtered().filter(g=>review(g)&&g.an.pv).forEach(g=>{const s=g.me==='white'?1:-1,mt=g.an.mt,mf=(j,w)=>mt[j]!=null&&mt[j]!==0&&(mt[j]>0)===w&&Math.abs(mt[j])<=3;
+  g.rv.R.forEach((r,i)=>{const mw=g.mv[i].color==='w';
+    if(g.mv[i].color===g.me[0]&&r.cls>=2&&r.best){const w=wp(g.an.ev[i]*s);if(w>=10&&w<=90)E.push({kind:'err',id:g.url+'#'+i,g,i,fen:g.fens[i],best:r.best,ev:g.an.ev[i]*(mw?1:-1),loss:r.loss})}
+    if(mf(i,mw)&&!mf(i-2,mw))M.push({kind:'mate',id:g.url+'#m'+i,g,i,fen:g.fens[i],n:Math.abs(mt[i]),pv:g.an.pv[i]})})});
+  return{E,M}}
+// pieces that can be taken for free: attacked and not defended, or a piece attacked by a pawn
+function hanging(fen){const B=fenBoard(fen),out=[];for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=B[r][f];if(!p||/k/i.test(p))continue;const s=sqn(f,r),w=isW(p),g=(x,y)=>x>=0&&x<8&&y>=0&&y<8?B[y][x]:null;
+  const pawn=[-1,1].some(x=>g(f+x,r+(w?1:-1))===(w?'p':'P'));if(attacked(B,s,!w)&&(!attacked(B,s,w)||pawn&&VAL[p.toLowerCase()]>=3))out.push(s)}return out}
+const ENDS={dame:['Dame contre roi','8/8/8/4k3/8/8/8/3QK3 w - - 0 1',15,'Fais mat en 15 coups au plus. Pousse son roi vers un bord avec ta dame (un saut de cavalier derrière lui), puis amène ton roi. Attention au pat.'],
+  tour:['Tour contre roi','8/8/8/4k3/8/8/8/R3K3 w - - 0 1',25,'Fais mat en 25 coups au plus. Ta tour coupe son roi, ton roi vient en face du sien (opposition), puis échec de la tour : il recule d\'une rangée.'],
+  pion:['Roi et pion','4k3/8/4K3/4P3/8/8/8/8 w - - 0 1',20,'Fais une dame. Ton roi devant ton pion, garde l\'opposition. Attention au pat.']};
+let TR=null;
+function trStart(t){TR={...t,start:t.fen,sel:null,last:null,arrows:[],moves:0,left:t.n,marks:[],done:false};
+  TR.flip=t.fen.split(' ')[1]==='b';const who=TR.flip?'Les noirs':'Les blancs';
+  TR.msg=t.kind==='err'?`${who} jouent. Dans ta partie contre ${t.g.opp} (coup ${Math.ceil((t.i+1)/2)}), tu as fait une erreur ici. Trouve le bon coup.`
+    :t.kind==='mate'?`${who} jouent et font mat en ${t.n}. Partie contre ${t.g.opp}, coup ${Math.ceil((t.i+1)/2)}.`
+    :t.kind==='hang'?`Touche toutes les pièces qu'on peut prendre gratuitement (les tiennes et les siennes), puis « Vérifier ».`:ENDS[t.end][3];
+  trShow();$('trainer').scrollIntoView({block:'nearest'})}
+function trShow(){const el=$('trainer');if(!TR){el.innerHTML='';return}const c=new Chess(TR.fen);let extra='';
+  if(TR.sel){const[a,b]=sqXY(TR.sel,TR.flip);extra+=`<rect x="${a}" y="${b}" width="1" height="1" fill="#3b6fd4" opacity=".35"/>`+c.moves({square:TR.sel,verbose:true}).map(m=>{const[p,q]=sqXY(m.to,TR.flip);return `<circle cx="${p+.5}" cy="${q+.5}" r=".16" fill="#000" opacity=".28"/>`}).join('')}
+  for(const[s,col]of TR.marks){const[a,b]=sqXY(s,TR.flip);extra+=`<circle cx="${a+.5}" cy="${b+.5}" r=".44" fill="none" stroke="${col}" stroke-width=".09"/>`}
+  const btn=(k,t,cl='light')=>`<button class="${cl}" data-tr="${k}">${t}</button>`;
+  el.innerHTML=`<div class="card trw"><div id="tb">${boardSvg(TR.fen,TR.flip,TR.last,TR.arrows,extra)}</div><div class="trp"><p>${TR.msg}</p>
+    <div class="row">${TR.kind==='hang'&&!TR.done?btn('check','Vérifier',''):''}${TR.done||TR.kind==='end'?'':btn('sol','Solution')}${btn('next',TR.done?'Suivant ▶':'Passer','')}${btn('quit','Quitter')}</div></div></div>`}
+// engine answer for the side to move; mover win % after a move = 100 - his win %
+const winAfter=r=>r.mate!=null?(r.mate>0?0:100):100-wp(r.cp);
+function trEnd(ok,txt){TR.done=true;if(TR.id)srSet(TR.id,ok);TR.msg=`<b style="color:${ok?'#2e7d32':'#c43d35'}">${ok?'Bravo !':'Raté.'}</b> ${txt}`;trShow()}
+function trSolution(){const t=TR,mw=t.fen.split(' ')[1]==='w';
+  if(t.kind==='hang'){const H=hanging(t.fen);t.marks=H.map(s=>[s,'#2e7d32']);return trEnd(false,H.length?'En vert, les pièces en prise.':'Aucune pièce en prise ici.')}
+  const line=t.kind==='err'?t.g.an.pv[t.i]:t.pv;t.fen=t.start;t.arrows=[[line[0],'#ffaa00']];t.last=null;
+  trEnd(false,'Il fallait : '+narrate(t.start,line,mw,material(t.start,mw)).txt.join(', puis ')+'.')}
+async function trMove(u){const t=TR,c=new Chess(t.fen),m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});if(!m||t.done||t.busy)return;
+  const before=t.fen,mw=m.color==='w';t.fen=c.fen();t.last=m.from+m.to;t.sel=null;t.busy=true;t.msg='…';trShow();
+  try{if(t.kind==='err'){const r=u.slice(0,4)===t.best.slice(0,4)?null:await sf(t.fen,12),ok=!r||wp(t.ev)-winAfter(r)<5,line=t.g.an.pv[t.i];
+      t.arrows=ok?[]:[[t.best,'#ffaa00'],[t.last,'#e0281e']];if(!ok){t.fen=before;t.last=null}
+      return trEnd(ok,(ok&&r?'Aussi bon que le coup de Stockfish. ':'')+(ok?'':'Le bon coup : ')+narrate(t.start,line,mw,material(t.start,mw)).txt.slice(0,4).join(', puis ')+'.')}
+    if(t.kind==='mate'){if(c.in_checkmate())return trEnd(true,'Échec et mat !');const r=await sf(t.fen,12);
+      if(r.mate==null||r.mate>0||-r.mate>t.left-1){t.fen=t.start;t.last=null;t.left=t.n;return trSolution()}
+      c.move({from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]});t.fen=c.fen();t.last=r.best.slice(0,4);t.left--;t.msg=`Il joue ${desc(c.history({verbose:true}).pop())}. Continue : mat en ${t.left}.`;return trShow()}
+    if(t.kind==='end'){t.moves++;const lim=ENDS[t.end][2];
+      if(c.in_checkmate())return trEnd(true,`Mat en ${t.moves} coups.`);if(c.in_stalemate())return trEnd(false,'Pat : la partie est nulle. Laisse toujours une case à son roi.');
+      if(t.end==='pion'&&m.promotion)return trEnd(true,'Le pion devient dame : finale gagnée.');
+      const r=await sf(t.fen,12);c.move({from:r.best.slice(0,2),to:r.best.slice(2,4),promotion:r.best[4]});t.fen=c.fen();t.last=r.best.slice(0,4);
+      if(c.insufficient_material()||c.in_draw())return trEnd(false,'Il a pris ta pièce : nulle.');
+      if(t.moves>=lim)return trEnd(false,`Plus de ${lim} coups : pas assez précis, recommence.`);
+      t.msg=`Coup ${t.moves} / ${lim}. Il a joué ${desc(c.history({verbose:true}).pop())}.`;return trShow()}}
+  finally{t.busy=false}}
+function trNext(){const k=TR&&TR.kind;if(!k)return;if(k==='end')return trStart({kind:'end',end:TR.end,fen:ENDS[TR.end][1]});trGo(k)}
+function trGo(k){const{E,M}=pool();
+  if(k==='err'){const d=E.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>b.loss-a.loss);return d.length?trStart(d[0]):alert('Plus d\'erreurs à revoir aujourd\'hui.')}
+  if(k==='mate'){const d=M.filter(e=>srDue(e.id)&&e.id!==(TR&&TR.id)).sort((a,b)=>a.n-b.n);return d.length?trStart(d[Math.floor(Math.random()*Math.min(5,d.length))]):alert('Plus de mats à revoir aujourd\'hui.')}
+  if(k==='hang'){const F=[];filtered().forEach(g=>{parse(g);g.fens.forEach((f,i)=>{if(i>=16&&i<=80&&(i%2===0)===(g.me==='white'))F.push(f)})});
+    const ok=F.filter(f=>hanging(f).length);if(F.length)trStart({kind:'hang',fen:ok.length&&Math.random()<.8?ok[Math.floor(Math.random()*ok.length)]:F[Math.floor(Math.random()*F.length)]})}}
+// mate patterns of my finished games, given and suffered
+function matePattern(g){parse(g);if(g.how!=='mat')return null;const F=g.fens[g.fens.length-1],B=fenBoard(F),c=new Chess(F),side=c.turn(),m=g.mv[g.mv.length-1];
+  let k;for(let r=0;r<8;r++)for(let f=0;f<8;f++)if(B[r][f]===(side==='w'?'K':'k'))k=[f,r];
+  const nb=[];for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)if((x||y)&&k[0]+x>=0&&k[0]+x<8&&k[1]+y>=0&&k[1]+y<8)nb.push(B[k[1]+y][k[0]+x]);
+  const back=k[1]===(side==='w'?0:7),tr=m.to.charCodeAt(1)-49,tf=m.to.charCodeAt(0)-97;
+  return back&&/[rq]/.test(m.piece)&&tr===k[1]?'couloir':m.piece==='n'&&nb.every(p=>p&&(isW(p)===(side==='w')))?'etouffee':m.piece==='q'&&Math.abs(tf-k[0])<=1&&Math.abs(tr-k[1])<=1?'baiser':'autre'}
+const MATES={couloir:['Mat du couloir','Le roi sur sa dernière rangée, bloqué par ses propres pions : une tour ou une dame fait échec sur la rangée.','backRankMate'],
+  etouffee:['Mat à l\'étouffée','Un cavalier fait échec à un roi entouré de ses propres pièces.','smotheredMate'],
+  baiser:['Mat du baiser','La dame se colle au roi, protégée par une autre pièce (souvent en h7 / h2 ou g7 / g2).','mateIn1'],
+  autre:['Autres mats','Échelle de tours, mat avec le fou, etc.','mateIn2']};
+// London plans: typical positions, orange = the plan, red = the danger
+const PLANS=[['Batterie contre h7','r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P1B2/2PBPN2/PPQN1PPP/R4RK1 w - - 0 9',[['d3h7','#ffaa00'],['c2h7','#ffaa00']],'Fou en d3 et dame en c2 sur la même diagonale visent h7. S\'il chasse le cavalier de f6 (ou si tu peux jouer e4), h7 tombe. Le sacrifice fou prend en h7, échec, suivi de cavalier en g5 et dame en h5, est le « cadeau grec ».'],
+  ['Cavalier en e5 et pion f4','r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPNB1/PP1N1PPP/R2Q1RK1 w - - 0 9',[['f3e5','#ffaa00'],['f2f4','#ffaa00']],'Ton fou recule en g3, le cavalier saute en e5, puis le pion f vient en f4 pour le soutenir. Ensuite la dame en f3 ou h5, ou la tour en f3 puis h3 : attaque sur le roqué.'],
+  ['Échanger en d6','r1bqk2r/ppp2ppp/2nbpn2/3p4/3P1B2/2P1PN2/PP1N1PPP/R2QKB1R w KQkq - 0 6',[['f4d6','#ffaa00']],'Quand son fou arrive en d6 face au tien, prends-le (ou laisse-le prendre en g3 avec ton pion h si tu as préparé h3). Ne laisse pas ton fou se faire chasser sans refuge en h2.'],
+  ['Contre pion d5 et cavalier c6','r1bqkbnr/ppp1pppp/8/3p4/1n1P1B2/4P3/PPP2PPP/RN1QKBNR w KQkq - 1 4',[['b4c2','#e0281e'],['b1a3','#ffaa00']],'Son cavalier en b4 vise c2 (fourchette roi et tour). Ta dame défend c2, mais s\'il ajoute son fou en f5, c2 tombe. Défends tout de suite : cavalier en a3, ou pion c3 avant. C\'est ta pire défense adverse.']];
+function trainTab(){const G=filtered(),{E,M}=pool(),now=Date.now(),wk=a=>G.filter(g=>g.end*1000>now-a*DAY&&g.end*1000<=now-(a-7)*DAY);
+  const W1=wk(7),W0=wk(14),acc=a=>{const r=a.filter(g=>review(g));return r.length?Math.round(avg(r.map(g=>g.rv.acc)))+' %':'–'};
+  const top=E.filter(e=>e.g.end*1000>now-7*DAY).sort((a,b)=>b.loss-a.loss).slice(0,3);
+  const card1=`<div class="card"><h3>Ta semaine</h3><table><tr><th></th><th>parties</th><th>perf</th><th>précision</th><th>tilt</th></tr>
+    <tr><td>7 derniers jours</td><td>${W1.length}</td><td>${perf(W1)}</td><td>${acc(W1)}</td><td>${W1.filter(g=>g.tilt).length}</td></tr>
+    <tr><td>semaine d'avant</td><td>${W0.length}</td><td>${perf(W0)}</td><td>${acc(W0)}</td><td>${W0.filter(g=>g.tilt).length}</td></tr></table>
+    ${top.length?`<p><b>Tes 3 erreurs les plus chères, à refaire :</b><br>${top.map((e,k)=>`<button class="light" data-trw="${k}">${e.g.opp}, coup ${Math.ceil((e.i+1)/2)} (−${Math.round(e.loss)} %)</button>`).join(' ')}</p>`:''}</div>`;
+  TR_TOP=top;
+  const dueE=E.filter(e=>srDue(e.id)).length,dueM=M.filter(e=>srDue(e.id)).length,b=(k,t)=>`<button data-tg="${k}">${t}</button>`;
+  const card2=`<div class="card"><h3>Exercices</h3><div class="row wrap">${b('err',`Mes erreurs (${dueE} à revoir)`)}${b('mate',`Trouve le mat (${dueM})`)}${b('hang','Qui peut prendre ?')}</div>
+    <div class="row wrap">${Object.entries(ENDS).map(([k,v])=>`<button class="light" data-te="${k}">Finale : ${v[0].toLowerCase()}</button>`).join('')}</div>
+    <small>Un exercice raté revient demain, réussi il revient dans 1, 3, 7, 21 puis 60 jours.</small></div>`;
+  const P={};G.forEach(g=>{const p=matePattern(g);if(p&&g.res!==.5)(P[p]=P[p]||{d:[],s:[]})[g.res===1?'d':'s'].push(g)});
+  const card3=`<div class="card"><h3>Schémas de mat</h3>${Object.entries(MATES).map(([k,[n,d,lt]])=>{const x=P[k]||{d:[],s:[]};
+    return `<p><b>${n}</b> : donné ${x.d.length}, subi ${x.s.length}<br><small>${d}</small><br>${[...x.d,...x.s].slice(0,8).map(g=>lk(g,g.mv.length,g.res===1?' ✓':' ✗')).join(' · ')} <a href="https://lichess.org/training/${lt}" target="_blank" rel="noopener">exercices lichess</a></p>`}).join('')}
+    <p><small>À connaître aussi : <a href="https://lichess.org/training/anastasiaMate" target="_blank" rel="noopener">mat d'Anastasia</a> · <a href="https://lichess.org/training/arabianMate" target="_blank" rel="noopener">mat arabe</a> · <a href="https://lichess.org/training/hookMate" target="_blank" rel="noopener">mat du crochet</a></small></p></div>`;
+  const card4=`<div class="card"><h3>Plans du Londres</h3><div class="plans">${PLANS.map(([n,f,a,t])=>`<div>${boardSvg(f,false,null,a)}<b>${n}</b><br><small>${t}</small></div>`).join('')}</div></div>`;
+  $('trmenu').innerHTML=card1+card2+card3+card4}
+let TR_TOP=[];
+$('train').addEventListener('click',e=>{const t=e.target.closest('[data-tr],[data-tg],[data-te],[data-trw]');if(!t)return;const d=t.dataset;
+  if(d.tg)trGo(d.tg);else if(d.te)trStart({kind:'end',end:d.te,fen:ENDS[d.te][1]});else if(d.trw)trStart(TR_TOP[+d.trw]);
+  else if(d.tr==='quit'){TR=null;trShow()}else if(d.tr==='next')trNext();else if(d.tr==='sol')trSolution();
+  else if(d.tr==='check'){const H=hanging(TR.fen),mine=TR.marks.map(x=>x[0]),miss=H.filter(s=>!mine.includes(s)),bad=mine.filter(s=>!H.includes(s));
+    TR.marks=[...H.map(s=>[s,mine.includes(s)?'#2e7d32':'#e0281e']),...bad.map(s=>[s,'#ffaa00'])];trEnd(!miss.length&&!bad.length,`${H.length?H.length+' pièce(s) en prise.':'Aucune pièce en prise ici.'} Vert : trouvée, rouge : oubliée, orange : pas en prise.`)}});
+$('trainer').addEventListener('click',e=>{const sv=e.target.closest('#tb');if(!sv||!TR||TR.done||TR.busy)return;const b=sv.getBoundingClientRect(),x=Math.floor((e.clientX-b.left)/b.width*8),y=Math.floor((e.clientY-b.top)/b.height*8);
+  if(x<0||x>7||y<0||y>7)return;const sq=sqn(TR.flip?7-x:x,TR.flip?y:7-y);
+  if(TR.kind==='hang'){const k=TR.marks.findIndex(m=>m[0]===sq);if(k>=0)TR.marks.splice(k,1);else if(at(fenBoard(TR.fen),sq))TR.marks.push([sq,'#3b6fd4']);return trShow()}
+  const c=new Chess(TR.fen),p=c.get(sq);
+  if(TR.sel&&c.moves({square:TR.sel,verbose:true}).some(m=>m.to===sq))return trMove(TR.sel+sq);
+  if(p&&p.color===c.turn()){TR.sel=TR.sel===sq?null:sq;return trShow()}
+  const ms=c.moves({verbose:true}).filter(m=>m.to===sq);if(ms.length===1)return trMove(ms[0].from+ms[0].to);TR.sel=null;trShow()});
 // ---------- game view ----------
 function openGame(g,ply){S.g=parse(g);S.x=null;S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
   S.inGame=true;layout();$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
