@@ -29,6 +29,7 @@
     .why{background:#eef4ff;border-left:4px solid #3b6fd4;padding:6px 8px;border-radius:8px;margin-top:6px;font-size:14px;line-height:1.45}
     .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
     .tabs button{flex:1;background:#fff;color:#173b32}
+    .tabs button:last-child{grid-column:1/-1}
     .tabs button.on{background:#173b32;color:#fff}
     .card{background:#fff;border-radius:16px;padding:10px 12px;margin-bottom:8px}
     .g{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;background:#fff;border-radius:14px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font-size:14px}
@@ -72,11 +73,12 @@
     @media (min-width:1100px){
       body{height:100vh;overflow:hidden}
       main{width:100%;height:100vh;padding:8px 14px;display:flex;flex-direction:column}
-      #top{display:flex;align-items:center;gap:10px}
-      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:auto;flex:none;display:flex}#top .tabs button{flex:none;padding:0 12px}#top h1{white-space:nowrap}#top #user{width:150px}
+      #top{display:flex;align-items:center;gap:8px}
+      #top h1,#top .row{margin:0}#top .tabs{margin:0 0 0 auto;width:auto;flex:none;display:flex}#top .tabs button{flex:none;padding:4px 8px;font-size:14px}#top .row{flex-wrap:nowrap}#top select{max-width:120px}#top button{white-space:nowrap}#top h1{white-space:nowrap}#top #user{width:100px}
+      @media (max-width:1259px){#top{flex-wrap:wrap}}
       .tbw{width:min(calc(100vh - 220px),580px)}.plans{grid-template-columns:repeat(4,1fr)}
       .status{position:static;margin:0;padding:2px 0}
-      #games,#progress,#errors,#openings,#tactics,#train{flex:1;overflow:auto;min-height:0}
+      #games,#progress,#errors,#openings,#tactics,#train,#endgames{flex:1;overflow:auto;min-height:0}
       #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 10px}
       #game:not([hidden]){flex:1;min-height:0;display:flex;gap:14px;overflow:hidden}
       #gleft{flex:none;width:min(calc(100vh - 150px),calc(100vw - 520px))}
@@ -94,7 +96,7 @@
   <h1>Coach échecs</h1>
   <div class="row"><input id="user" placeholder="pseudo chess.com" autocapitalize="off"><button id="load">Charger</button></div>
   <div class="row"><select id="tc"></select><select id="depth"><option value="12">Rapide</option><option value="16" selected>Normal</option><option value="20">Précis</option></select><button id="batch" class="light">Analyser 10</button></div>
-  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button><button data-tab="openings">Ouvertures</button><button data-tab="tactics">Tactiques</button><button data-tab="train">Entraînement</button></nav>
+  <nav class="tabs"><button data-tab="games" class="on">Parties</button><button data-tab="progress">Progrès</button><button data-tab="errors">Erreurs</button><button data-tab="openings">Ouvertures</button><button data-tab="tactics">Tactiques</button><button data-tab="train">Entraînement</button><button data-tab="endgames">Finales</button></nav>
   </header>
   <div id="status" class="status"></div>
   <section id="games"><div id="list"></div><button id="more" class="light" hidden>Mois précédent</button></section>
@@ -103,6 +105,7 @@
   <section id="openings" hidden></section>
   <section id="tactics" hidden></section>
   <section id="train" hidden><div id="trainer"></div><div id="trmenu"></div></section>
+  <section id="endgames" hidden></section>
   <section id="game" hidden>
     <div id="gleft"><div class="row"><button id="back" class="light">← Parties</button><button id="replay" class="light">Rejouer</button><b id="gtitle"></b></div>
     <div class="bw"><div id="evbar"></div><div id="board"></div></div></div>
@@ -125,7 +128,7 @@ const S={user:localStorage.user||'spascal',stored:{},archives:[],loaded:0,games:
 const status=t=>$('status').textContent=t;
 // one section at a time: a tab, or the open game
 function layout(){const t=document.querySelector('.tabs .on').dataset.tab;
-  $('games').hidden=!(t==='games'&&!S.inGame);for(const x of ['progress','errors','openings','tactics','train'])$(x).hidden=!(t===x&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
+  $('games').hidden=!(t==='games'&&!S.inGame);for(const x of ['progress','errors','openings','tactics','train','endgames'])$(x).hidden=!(t===x&&!S.inGame);$('game').hidden=!(S.g&&S.inGame)}
 $('user').value=S.user;
 // chess.com public API, no key needed
 async function getJson(u){const r=await fetch(u,{cache:'no-cache'});if(!r.ok)throw new Error(r.status===404?'pseudo inconnu':'chess.com '+r.status);return r.json()}
@@ -279,7 +282,7 @@ function render(){const G=filtered();
   $('list').innerHTML=G.map(g=>{const rv=review(g),k=S.games.indexOf(g);return `<div class="g" data-k="${k}"><span class="dot ${g.me}"></span><span>${g.opp} (${g.oppR})</span><span class="res r${String(g.res).replace('.','')}">${g.res===1?'V':g.res===0?'D':'N'}</span>
     <small>${day(g.end)} · ${g.tc} · ${g.how}${rv?` · <b>${Math.round(rv.acc)} %</b> · <span class="c3">${rv.n[2]}??</span> <span class="c2">${rv.n[1]}?</span>`:''}${g.tilt?' · <b style="color:#c43d35">tilt</b>':''}<br>${g.open.slice(0,60)}</small></div>`}).join('')||'<div class="card">Aucune partie.</div>';
   $('more').hidden=S.loaded>=S.archives.length;
-  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors();if(!$('openings').hidden)openingsTab();if(!$('tactics').hidden)tacticsTab();if(!$('train').hidden)trainTab()}
+  if(!$('progress').hidden)progress();if(!$('errors').hidden)errors();if(!$('openings').hidden)openingsTab();if(!$('tactics').hidden)tacticsTab();if(!$('train').hidden)trainTab();if(!$('endgames').hidden)lessons()}
 function progress(){const G=filtered(),mon=t=>{const d=new Date(t*1000);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d.getTime()},wk={};
   G.forEach(g=>(wk[mon(g.end)]=wk[mon(g.end)]||[]).push(g));
   const row=(l,a)=>`<tr><td>${l}</td><td>${a.length}</td><td>${a.length?Math.round(avg(a.map(g=>g.res))*100)+' %':'–'}</td><td>${perf(a)}</td><td>${perf(a.filter(g=>g.me==='white'))}</td><td>${perf(a.filter(g=>g.me==='black'))}</td></tr>`;
@@ -373,6 +376,7 @@ function hanging(fen){const B=fenBoard(fen),out=[],P=fen.split(' ');for(let r=0;
   const ch=new Chess();if(ch.load([P[0],isW(p)?'b':'w',P[2],'-',0,1].join(' '))&&see(ch,sqn(f,r))>0)out.push(sqn(f,r))}return out}
 const ENDS={dame:['Dame contre roi','8/8/8/4k3/8/8/8/3QK3 w - - 0 1',15,'Fais mat en 15 coups au plus. Pousse son roi vers un bord avec ta dame (un saut de cavalier derrière lui), puis amène ton roi. Attention au pat.'],
   tour:['Tour contre roi','8/8/8/4k3/8/8/8/R3K3 w - - 0 1',25,'Fais mat en 25 coups au plus. Ta tour coupe son roi, ton roi vient en face du sien (opposition), puis échec de la tour : il recule d\'une rangée.'],
+  fous:['Deux fous contre roi','8/8/8/8/4k3/8/4K3/4BB2 w - - 0 1',30,'Fais mat en 30 coups au plus (19 suffisent toujours). Fous côte à côte, ton roi pousse le sien vers un coin. Ne laisse jamais un fou sans protection à côté de son roi. Attention au pat.'],
   pion:['Roi et pion','4k3/8/4K3/4P3/8/8/8/8 w - - 0 1',20,'Fais une dame. Ton roi devant ton pion, garde l\'opposition. Attention au pat.']};
 let TR=null;
 // bot at rating R: sometimes a random move, else one of Stockfish's top 4, weaker players spread wider
@@ -494,6 +498,59 @@ $('trainer').addEventListener('click',e=>{const sv=e.target.closest('#tb');if(!s
   if(TR.sel&&c.moves({square:TR.sel,verbose:true}).some(m=>m.to===sq))return trMove(TR.sel+sq);
   if(p&&p.color===c.turn()){TR.sel=TR.sel===sq?null:sq;return trShow()}
   const ms=c.moves({verbose:true}).filter(m=>m.to===sq);if(ms.length===1)return trMove(ms[0].from+ms[0].to);TR.sel=null;trShow()});
+// ---------- endgame lessons: from a position, each step = [move, why, move to avoid, why not, his reply] ----------
+const LESSONS={fous:{n:'Mater avec deux fous',src:'Karsten Müller, leçon 5',end:'fous',fen:'8/8/8/8/4k3/8/4K3/4BB2 w - - 0 1',
+  intro:'Tes deux fous côte à côte forment deux murs en diagonale que son roi ne peut pas traverser. Ton roi le pousse, les fous resserrent les murs, et il finit maté dans un coin. En bleu : sa prison, les cases où il peut encore aller.',
+  steps:[['Bf2','Ce fou coupe une première diagonale devant son roi. L\'autre fou viendra juste à côté.','Kd1','Ton roi recule. Rien n\'est perdu, mais il doit avancer pour aider les fous.','Ke5'],
+    ['Bg2','Les deux fous sont côte à côte : deux diagonales voisines, donc un mur sans trou. Son roi est enfermé en haut à droite.','Bd4+','Échec inutile : personne ne protège ce fou, son roi le mange. Avec un seul fou, c\'est nulle.','Kf5'],
+    ['Kf3','Les fous sont bien placés. C\'est au roi de travailler : il avance vers g4.','Be4+','Le fou n\'est pas protégé, son roi le mange : nulle.','Ke5'],
+    ['Kg4','En f3, ton roi bouchait la diagonale de ton fou g2 : la prison était ouverte. En g4, il la referme et prend des cases à son roi, qui doit reculer.','Bd4+','Encore un échec qui donne le fou : il le mange, nulle.','Ke6'],
+    ['Bg3','Il a reculé, donc tu avances un mur d\'une diagonale. La prison devient plus petite.','Bd5+','Le fou se pose à côté de son roi sans protection : il le mange, nulle.','Kf6'],
+    ['Bb7','Le deuxième mur avance aussi. Le fou se met loin de son roi : même effet, et aucun risque.','Be5+','Fou à côté de son roi, sans protection : mangé, nulle.','Ke6'],
+    ['Kg5','Les murs sont bien placés, ne les touche plus. Ton roi s\'approche encore.','Bc8+','L\'échec tente, mais ton fou quitte son mur : le roi sort par la case d5. Tu perds 4 coups.','Kd7'],
+    ['Kf6','Ton roi lui ferme le passage vers la droite et le pousse vers le bord du haut.','Bc8+','Son roi est à côté de cette case : il mange le fou, nulle.','Kd8'],
+    ['Ke6','Face à son roi, juste devant : il est coincé sur la dernière rangée.','Bc8','Il mange ton fou, nulle.','Ke8'],
+    ['Bc7','Ce fou lui interdit la case d8. Son roi ne peut plus aller qu\'à droite, vers le coin h8.','Kd6','Ton roi s\'écarte : son roi sort par la case f7.','Kf8'],
+    ['Kf6','Ton roi le suit et lui ferme les cases e7, f7 et g7.','Kd7','Ton roi part du mauvais côté : son roi sort par f7.','Ke8'],
+    ['Bc6+','Maintenant l\'échec est utile : il n\'a qu\'une seule case, f8, vers le coin.','Bd8','Fou à côté de son roi, sans protection : mangé, nulle.','Kf8'],
+    ['Bd6+','Deuxième échec utile : il ne lui reste que g8, encore plus près du coin.','Kg6','Trop tôt : son roi s\'échappe par la case e7.','Kg8'],
+    ['Kg6','Ton roi prend les cases f7, g7 et h7. Il n\'a plus que h8.','Ke7','Ton roi le laisse sortir par la case g7.','Kh8'],
+    ['Be7','Coup d\'attente. Son roi revient en g8, et tu pourras faire échec.','Bd5','LE piège : son roi n\'est pas en échec et n\'a plus aucune case. C\'est pat, donc nulle.','Kg8'],
+    ['Bd5+','Échec : il doit retourner dans le coin.','Kh6','Ton roi lâche la case f7 : il s\'échappe et tout est à refaire.','Kh8'],
+    ['Bf6#','Échec et mat. Un fou fait échec, l\'autre garde g8, ton roi garde g7 et h7.','Bd6','Sans échec, son roi n\'a aucune case : pat, nulle.']],
+  keep:['Un fou à côté de son roi doit être protégé, sinon il le mange et c\'est nulle.','Pas d\'échec pour faire échec : les murs d\'abord, les échecs seulement à la fin.','Quand il est dans le coin, vérifie avant chaque coup qu\'il lui reste une case, sauf si tu fais échec.']}};
+let LE=null;
+const lesUci=(fen,san)=>{const m=new Chess(fen).move(san);return m.from+m.to};
+// squares his king can still reach if White's pieces stay where they are
+function prison(fen){const B=fenBoard(fen),out=new Set(),todo=[];B.forEach((r,y)=>r.forEach((p,x)=>{if(p==='k'){todo.push([x,y]);r[x]=null}}));
+  while(todo.length){const[x,y]=todo.pop(),q=sqn(x,y);if(out.has(q))continue;out.add(q);DIRS.q.forEach(([a,b])=>{if(x+a>=0&&x+a<8&&y+b>=0&&y+b<8&&!attacked(B,sqn(x+a,y+b),true))todo.push([x+a,y+b])})}
+  return out}
+function lesGo(i){const L=LESSONS[LE.k],c=new Chess(L.fen);LE.i=Math.max(0,Math.min(L.steps.length,i));LE.last=null;LE.sel=null;LE.fb='';LE.bad=null;
+  for(const s of L.steps.slice(0,LE.i))for(const san of [s[0],s[4]])if(san){const m=c.move(san);LE.last=m.from+m.to;LE.reply=m}
+  LE.fen=c.fen();if(LE.quiz&&LE.i===L.steps.length)srSet('fin:'+LE.k,!LE.err);lessons()}
+function lesMove(u){const s=LESSONS[LE.k].steps[LE.i],c=new Chess(LE.fen),m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:'q'});LE.sel=null;if(m.san===s[0])return lesGo(LE.i+1);
+  const eaten=c.moves({verbose:true}).some(x=>x.captured),trap=m.san===s[2];LE.bad=u;if(trap||eaten||c.in_stalemate())LE.err=1;
+  LE.fb=`<b style="color:#c43d35">${desc(m)}</b> : ${trap?s[3]:c.in_stalemate()?'pat, donc nulle.':eaten?'son roi mange ton fou, nulle.':'possible, mais il y a plus précis. Cherche encore.'}`;lessons()}
+function lessons(){const el=$('endgames');if(!LE){el.innerHTML=`<div class="card"><h3>Leçons de finales</h3>${Object.entries(LESSONS).map(([k,L])=>{const r=SR['fin:'+k];return `<div class="op"><summary data-les="${k}">${boardSvg(L.fen,false,null,[])}<span><b>${L.n}</b><br><small>${L.src} · ${L.steps.length} coups${r?' · '+(r.b?'test réussi ✓':'test à refaire')+(r.d>Date.now()?', à revoir le '+new Date(r.d).toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}):''):''}</small></span></summary></div>`}).join('')}</div>`;return}
+  const L=LESSONS[LE.k],n=L.steps.length,s=L.steps[LE.i],show=s&&!LE.quiz,c=new Chess(LE.fen),P=prison(LE.fen),ar=[];
+  if(show)ar.push([lesUci(LE.fen,s[2]),'#e0281e'],[lesUci(LE.fen,s[0]),'#ffaa00']);if(LE.bad)ar.push([LE.bad,'#e0281e']);
+  let x=[...P].map(q=>{const[a,b]=sqXY(q,false);return `<rect x="${a}" y="${b}" width="1" height="1" fill="#3b6fd4" opacity=".28"/>`}).join('');
+  if(LE.sel){const[a,b]=sqXY(LE.sel,false);x+=`<rect x="${a}" y="${b}" width="1" height="1" fill="#ffaa00" opacity=".35"/>`+c.moves({square:LE.sel,verbose:true}).map(m=>{const[p,q]=sqXY(m.to,false);return `<circle cx="${p+.5}" cy="${q+.5}" r=".16" fill="#000" opacity=".28"/>`}).join('')}
+  const say1=san=>desc(new Chess(LE.fen).move(san)),btn=(k,t,cl='light',off)=>`<button class="${cl}" data-le="${k}"${off?' disabled':''}>${t}</button>`;
+  el.innerHTML=`<div class="card trw"><div class="tbw"><div id="lb">${boardSvg(LE.fen,false,LE.last,ar,x)}</div></div><div class="trp"><h3>${L.n}</h3>
+    ${LE.i?'':`<p>${L.intro}</p>`}<p><small>${s?`Coup ${LE.i+1} / ${n}${LE.i?` · il a joué ${desc(LE.reply)}`:''}`:'Fin de la leçon'}</small></p>
+    ${show?`<div class="why" style="border-color:#ffaa00;background:#fff8e8"><b>À jouer (orange) : ${say1(s[0])}.</b><br>${s[1]}</div><div class="flag" style="border-color:#e0281e;background:#fdecea"><b>À éviter (rouge) : ${say1(s[2])}.</b><br>${s[3]}</div>`:s?`<p><b>Trouve le coup des blancs.</b> Touche la pièce, puis la case.</p>${LE.fb?`<div class="flag">${LE.fb}</div>`:''}`
+      :`<p><b style="color:#2e7d32">Échec et mat !</b> ${LE.quiz?(LE.err?'Tu as eu besoin d\'aide ou tu es tombé dans un piège : à refaire demain.':'Test réussi, sans tomber dans un piège.'):L.steps[n-1][1]}</p><b>À retenir</b><ul>${L.keep.map(k=>`<li>${k}</li>`).join('')}</ul>`}
+    <div class="row" style="margin-top:10px">${LE.quiz?(s?btn('hint','Voir le coup'):''):btn('prev','◀','light',!LE.i)+btn('next','Suivant ▶','',!s)}${LE.quiz&&s?btn('read','Lire la leçon'):btn('quiz','Me tester',s?'light':'')}${s?'':btn('read','↺ Relire')}${btn('play','Jouer contre Stockfish')}${btn('quit','Quitter')}</div></div></div>`}
+$('endgames').addEventListener('click',e=>{const o=e.target.closest('[data-les]');if(o){LE={k:o.dataset.les};return lesGo(0)}
+  const b=e.target.closest('[data-le]');if(b){const a=b.dataset.le;
+    if(a==='quit'){LE=null;return lessons()}if(a==='play'){const k=LESSONS[LE.k].end;document.querySelector('[data-tab=train]').click();return trStart({kind:'end',end:k,fen:ENDS[k][1]})}
+    if(a==='quiz'||a==='read'){LE={k:LE.k,quiz:a==='quiz'};return lesGo(0)}
+    if(a==='hint'){const s=LESSONS[LE.k].steps[LE.i];LE.err=1;LE.fb=`Le coup : <b>${desc(new Chess(LE.fen).move(s[0]))}</b>. ${s[1]}`;LE.bad=null;return lessons()}
+    return lesGo(LE.i+(a==='next'?1:-1))}
+  const v=e.target.closest('#lb');if(!v||LE.i>=LESSONS[LE.k].steps.length)return;const r=v.getBoundingClientRect(),q=sqn(Math.floor((e.clientX-r.left)/r.width*8),7-Math.floor((e.clientY-r.top)/r.height*8)),c=new Chess(LE.fen),p=c.get(q);
+  if(LE.sel&&c.moves({square:LE.sel,verbose:true}).some(m=>m.to===q)){if(!LE.quiz&&LE.sel+q!==lesUci(LE.fen,LESSONS[LE.k].steps[LE.i][0])){LE.sel=null;return lessons()}return lesMove(LE.sel+q)}
+  LE.sel=p&&p.color==='w'&&LE.sel!==q?q:null;lessons()});
 // ---------- game view ----------
 function openGame(g,ply){S.g=parse(g);S.x=null;S.ply=ply??0;$('gtitle').textContent=`${g.opp} (${g.oppR}) · ${g.res===1?'victoire':g.res===0?'défaite':'nulle'} ${g.how}`;
   S.inGame=true;layout();$('analyse').textContent=g.an?'Réanalyser':'Analyser';show();scrollTo(0,0)}
@@ -590,7 +647,7 @@ $('replay').onclick=()=>{const t=playFrom(S.g);if(!t)return alert('Pas d\'erreur
 $('back').onclick=()=>document.querySelector('.tabs button.on').click();
 const go=w=>{if(!S.g)return;if(S.x&&w==="prev")return xBack();if(S.x&&w==="next")return xBest();S.x=null;const n=S.g.mv.length;S.ply=Math.max(0,Math.min(n,{first:0,prev:S.ply-1,next:S.ply+1,last:n}[w]));show()};
 document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>go(b.dataset.nav));
-document.addEventListener('keydown',e=>{if($('game').hidden||e.target.tagName==='INPUT')return;if(e.key==='ArrowLeft')go('prev');if(e.key==='ArrowRight')go('next')});
+document.addEventListener('keydown',e=>{if(LE&&!LE.quiz&&!$('endgames').hidden&&/^Arrow(Left|Right)$/.test(e.key))return lesGo(LE.i+(e.key==='ArrowRight'?1:-1));if($('game').hidden||e.target.tagName==='INPUT')return;if(e.key==='ArrowLeft')go('prev');if(e.key==='ArrowRight')go('next')});
 $("graph").onclick=e=>{const r=$("graph").getBoundingClientRect();S.x=null;S.ply=Math.round((e.clientX-r.left)/r.width*S.g.mv.length);show()};
 loadUser();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
