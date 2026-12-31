@@ -517,7 +517,7 @@ function prison(fen){const B=fenBoard(fen),out=new Set(),todo=[];B.forEach((r,y)
 // blue squares: the prison, the square of White's most advanced pawn, the key squares of White's pawn, or a fixed list
 function lesZone(z,fen){if(!z)return[];if(z==='prison')return prison(fen);if(!/^c(arre|les)$/.test(z))return z.split(' ');
   const B=fenBoard(fen),out=[];let f,r=-1,k;B.forEach((row,y)=>row.forEach((p,x)=>{if(p==='P'&&y>=r){r=y;f=x}if(p==='k')k=x}));if(r<0||r===7)return[];
-  if(z==='cles'){if(f===0||f===7)return[f?'g7':'b7',f?'g8':'b8'];for(const y of r>=4?[r+1,r+2]:[r+2])for(let x=f-1;x<=f+1;x++)if(y<8)out.push(sqn(x,y));return out}
+  if(z==='cles'){if(f===0||f===7)return[f?'g7':'b7',f?'g8':'b8'];if(r===6)return[f-1,f+1].flatMap(x=>[sqn(x,6),sqn(x,7)]);for(const y of r>=4?[r+1,r+2]:[r+2])for(let x=f-1;x<=f+1;x++)if(y<8)out.push(sqn(x,y));return out}
   if(r===1||fen.split(' ')[1]==='w')r++;const n=7-r,d=k<f?-1:1;for(let a=0;a<=n;a++)for(let y=r;y<8;y++)if(f+a*d>=0&&f+a*d<8)out.push(sqn(f+a*d,y));return out}
 function lesGo(p,i){const L=LESSONS[LE.k],P=L.pos[p],c=new Chess(P.f);let k=0;Object.assign(LE,{p,i:Math.max(0,Math.min(P.s.length,i)),last:null,reply:null,sel:null,fb:'',bad:null});
   for(const san of P.m){if(c.turn()===P.me&&k++===LE.i)break;const m=c.move(san);LE.last=m.from+m.to;if(m.color!==P.me)LE.reply=m}
